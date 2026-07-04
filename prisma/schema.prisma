@@ -1,0 +1,464 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String               @id @default(cuid())
+  name      String
+  email     String               @unique
+  password  String
+  role      String               @default("student")
+  avatar    String               @default("")
+  title     String               @default("")
+  openToWork Boolean             @default(false)
+  onboarded Boolean              @default(false)
+  suspended Boolean              @default(false)
+  createdAt DateTime             @default(now())
+  progress  UserProgress[]
+  sessions  LabSession[]
+  activities DailyActivity[]
+  comments   Comment[]
+  xpEvents   XpEvent[]
+  quests     DailyQuest[]
+  badges     Badge[]
+  community CommunityScenario[]
+  communityLikes CommunityLike[]
+  communityViews CommunityView[]
+  communityComments CommunityComment[]
+  assignmentsCreated CommunityAssignment[] @relation("AssignmentCreator")
+  assignmentsReceived CommunityAssignment[] @relation("AssignmentAssignee")
+  examCampaignsCreated ExamCampaign[] @relation("CampaignCreator")
+  examCampaignsParticipated ExamCampaignCandidate[]
+  credentials SkillCredential[]
+  contentFlags ContentFlag[]
+  companyMemberships CompanyMember[]
+  techArticles TechArticle[]
+  techArticleQuizResults TechArticleQuizResult[]
+  jobApplications JobApplication[]
+  notifications Notification[]
+}
+
+model Track {
+  id      String   @id @default(cuid())
+  slug    String   @unique
+  name    String
+  desc    String
+  icon    String
+  order   Int      @default(0)
+  modules Module[]
+}
+
+model Module {
+  id        String     @id @default(cuid())
+  trackId   String
+  track     Track      @relation(fields: [trackId], references: [id])
+  title     String
+  desc      String
+  order     Int
+  xpReward  Int        @default(50)
+  scenarios Scenario[]
+}
+
+model Scenario {
+  id           String         @id @default(cuid())
+  moduleId     String
+  module       Module         @relation(fields: [moduleId], references: [id])
+  title        String
+  desc         String
+  instructions String
+  order        Int
+  type         String
+  config       String
+  xpReward     Int            @default(100)
+  difficulty   String         @default("beginner")
+  progress     UserProgress[]
+  sessions     LabSession[]
+  comments     Comment[]
+}
+
+model DailyActivity {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  date      DateTime @default(now())
+  xpEarned  Int      @default(0)
+
+  @@unique([userId, date])
+}
+
+model UserProgress {
+  id             String    @id @default(cuid())
+  userId         String
+  user           User      @relation(fields: [userId], references: [id])
+  scenarioId     String
+  scenario       Scenario  @relation(fields: [scenarioId], references: [id])
+  completed      Boolean   @default(false)
+  attempts       Int       @default(0)
+  score          Int?      // 0-100 mastery score for this scenario
+  completedAt    DateTime?
+
+  @@unique([userId, scenarioId])
+}
+
+model LabSession {
+  id          String   @id @default(cuid())
+  userId      String
+  scenarioId  String
+  state       String   @default("{}")
+  stepIndex   Int      @default(0)
+  completed   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  user        User     @relation(fields: [userId], references: [id])
+  scenario    Scenario @relation(fields: [scenarioId], references: [id])
+
+  @@unique([userId, scenarioId])
+}
+
+model Comment {
+  id         String    @id @default(cuid())
+  scenarioId String
+  userId     String
+  content    String
+  parentId   String?
+  createdAt  DateTime  @default(now())
+  user       User      @relation(fields: [userId], references: [id])
+  scenario   Scenario  @relation(fields: [scenarioId], references: [id])
+  parent     Comment?  @relation("CommentReplies", fields: [parentId], references: [id])
+  replies    Comment[] @relation("CommentReplies")
+}
+
+model CommunityComment {
+  id         String             @id @default(cuid())
+  scenarioId String
+  userId     String
+  content    String
+  parentId   String?
+  createdAt  DateTime           @default(now())
+  user       User               @relation(fields: [userId], references: [id])
+  scenario   CommunityScenario  @relation(fields: [scenarioId], references: [id])
+  parent     CommunityComment?  @relation("CommunityCommentReplies", fields: [parentId], references: [id])
+  replies    CommunityComment[] @relation("CommunityCommentReplies")
+}
+
+model XpEvent {
+  id         String   @id @default(cuid())
+  userId     String
+  amount     Int
+  source     String
+  scenarioId String?
+  label      String
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id])
+}
+
+model DailyQuest {
+  id        String   @id @default(cuid())
+  userId    String
+  type      String
+  target    Int      @default(1)
+  progress  Int      @default(0)
+  completed Boolean  @default(false)
+  claimed   Boolean  @default(false)
+  reward    Int      @default(100)
+  date      DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id])
+
+  @@unique([userId, date, type])
+}
+
+model Badge {
+  id        String   @id @default(cuid())
+  userId    String
+  slug      String
+  label     String
+  desc      String
+  icon      String
+  unlocked  Boolean  @default(false)
+  unlockedAt DateTime?
+  user      User     @relation(fields: [userId], references: [id])
+
+  @@unique([userId, slug])
+}
+
+model CommunityScenario {
+  id           String             @id @default(cuid())
+  userId       String
+  title        String
+  desc         String
+  instructions String
+  type         String             @default("lesson")
+  config       String             @default("{}")
+  tags         String             @default("[]")
+  published    Boolean            @default(false)
+  language     String             @default("id")
+  difficulty   String             @default("beginner")
+  xpReward     Int                @default(0)
+  aiScore      Int                @default(0)
+  qualityScore Int                @default(0)
+  aiEvaluated  Boolean            @default(false)
+  flagsCount   Int                @default(0)
+  viewCount    Int                @default(0)
+  likeCount    Int                @default(0)
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+  visibility   String             @default("public")
+  user         User               @relation(fields: [userId], references: [id])
+  comments     CommunityComment[]
+  likes        CommunityLike[]
+  views        CommunityView[]
+  assignments  CommunityAssignment[]
+  flags        ContentFlag[]
+}
+
+model CommunityLike {
+  id         String             @id @default(cuid())
+  userId     String
+  scenarioId String
+  user       User               @relation(fields: [userId], references: [id])
+  scenario   CommunityScenario  @relation(fields: [scenarioId], references: [id])
+
+  @@unique([userId, scenarioId])
+}
+
+model CommunityView {
+  id         String             @id @default(cuid())
+  userId     String
+  scenarioId String
+  user       User               @relation(fields: [userId], references: [id])
+  scenario   CommunityScenario  @relation(fields: [scenarioId], references: [id])
+
+  @@unique([userId, scenarioId])
+}
+
+model CommunityAssignment {
+  id         String             @id @default(cuid())
+  scenarioId String
+  scenario   CommunityScenario  @relation(fields: [scenarioId], references: [id])
+  creatorId  String
+  creator    User               @relation("AssignmentCreator", fields: [creatorId], references: [id])
+  userId     String
+  user       User               @relation("AssignmentAssignee", fields: [userId], references: [id])
+  status     String             @default("pending")
+  score      Int?
+  maxScore   Int?
+  feedback   String?
+  answers    String             @default("[]")
+  startedAt  DateTime?
+  completedAt DateTime?
+  createdAt  DateTime           @default(now())
+  updatedAt  DateTime           @updatedAt
+
+  @@unique([scenarioId, userId])
+}
+
+model Company {
+  id          String          @id @default(cuid())
+  name        String
+  email       String          @unique
+  password    String
+  description String          @default("")
+  website     String          @default("")
+  phone       String          @default("")
+  industry    String          @default("")
+  companySize String          @default("")
+  logo        String          @default("")
+  verified    Boolean         @default(false)
+  createdAt   DateTime        @default(now())
+  campaigns   CompanyExamCampaign[]
+  members     CompanyMember[]
+  invites     CompanyMember[] @relation("InviterCompany")
+  jobPostings JobPosting[]
+  notifications Notification[]
+}
+
+model JobPosting {
+  id           String           @id @default(cuid())
+  companyId    String
+  company      Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  title        String
+  description  String
+  location     String           @default("Remote")
+  type         String           @default("full-time") // full-time, part-time, internship, contract
+  salaryMin    Int?
+  salaryMax    Int?
+  currency     String           @default("IDR")
+  requirements String           @default("[]")
+  trackSlugs   String           @default("[]")
+  active       Boolean          @default(true)
+  closedAt     DateTime?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  applications JobApplication[]
+}
+
+model JobApplication {
+  id           String     @id @default(cuid())
+  jobPostingId String
+  jobPosting   JobPosting @relation(fields: [jobPostingId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User       @relation(fields: [userId], references: [id])
+  message      String     @default("")
+  status       String     @default("pending") // pending, reviewed, shortlisted, rejected, accepted
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@unique([jobPostingId, userId])
+}
+
+model CompanyMember {
+  id         String   @id @default(cuid())
+  companyId  String
+  company    Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  invitedBy  String?
+  inviter    Company? @relation("InviterCompany", fields: [invitedBy], references: [id])
+  userId     String
+  user       User     @relation(fields: [userId], references: [id])
+  position   String   @default("Staff")
+  powerLevel Int      @default(1)
+  status     String   @default("pending")
+  createdAt  DateTime @default(now())
+
+  @@unique([companyId, userId])
+}
+
+model CompanyExamCampaign {
+  id          String                     @id @default(cuid())
+  companyId   String
+  company     Company                    @relation(fields: [companyId], references: [id])
+  title       String
+  description String                     @default("")
+  token       String                     @unique
+  active      Boolean                    @default(true)
+  startsAt    DateTime?
+  endsAt      DateTime?
+  scenarioIds String                     @default("[]")
+  maxCandidates Int                      @default(0)
+  createdAt   DateTime                   @default(now())
+  updatedAt   DateTime                   @updatedAt
+  candidates  CompanyExamCandidate[]
+}
+
+model CompanyExamCandidate {
+  id            String              @id @default(cuid())
+  campaignId    String
+  campaign      CompanyExamCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  name          String
+  email         String
+  status        String              @default("pending")
+  focusLossCount Int                @default(0)
+  score         Int                 @default(0)
+  maxScore      Int                 @default(0)
+  answers       String              @default("[]")
+  logs          String              @default("[]")
+  startedAt     DateTime?
+  completedAt   DateTime?
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+}
+
+model SkillCredential {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  trackSlug String
+  trackName String
+  level     String   // "bronze", "silver", "gold", "platinum"
+  score     Int      // 0-100 mastery score
+  signedData String  // JSON with cryptographic signature
+  issuedAt  DateTime @default(now())
+
+  @@unique([userId, trackSlug])
+}
+
+model ContentFlag {
+  id         String            @id @default(cuid())
+  scenarioId String
+  scenario   CommunityScenario @relation(fields: [scenarioId], references: [id])
+  userId     String
+  user       User              @relation(fields: [userId], references: [id])
+  reason     String
+  resolved   Boolean           @default(false)
+  createdAt  DateTime          @default(now())
+}
+
+model ExamCampaign {
+  id          String                  @id @default(cuid())
+  title       String
+  token       String                  @unique
+  creatorId   String
+  creator     User                    @relation("CampaignCreator", fields: [creatorId], references: [id])
+  active      Boolean                 @default(true)
+  scenarioIds String                  @default("[]")
+  createdAt   DateTime                @default(now())
+  updatedAt   DateTime                @updatedAt
+  candidates  ExamCampaignCandidate[]
+}
+
+model ExamCampaignCandidate {
+  id             String       @id @default(cuid())
+  campaignId     String
+  campaign       ExamCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  candidateId    String
+  candidate      User         @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  status         String       @default("pending")
+  focusLossCount Int          @default(0)
+  score          Int          @default(0)
+  maxScore       Int          @default(0)
+  answers        String       @default("[]")
+  logs           String       @default("[]")
+  startedAt      DateTime?
+  completedAt    DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([campaignId, candidateId])
+}
+
+model TechArticle {
+  id               String   @id @default(cuid())
+  title            String
+  content          String
+  quizQuestion     String
+  quizOptions      String   @default("[]")
+  quizCorrectIndex Int      @default(0)
+  quizExplanation  String   @default("")
+  authorId         String?
+  author           User?    @relation(fields: [authorId], references: [id])
+  tags             String   @default("")
+  category         String   @default("general")
+  createdAt        DateTime @default(now())
+  quizResults      TechArticleQuizResult[]
+}
+
+model TechArticleQuizResult {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  articleId String
+  article   TechArticle @relation(fields: [articleId], references: [id])
+  correct   Boolean
+  createdAt DateTime @default(now())
+
+  @@unique([userId, articleId])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String?
+  companyId String?
+  type      String
+  title     String
+  body      String
+  link      String   @default("")
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user    User?    @relation(fields: [userId], references: [id])
+  company Company? @relation(fields: [companyId], references: [id])
+}
