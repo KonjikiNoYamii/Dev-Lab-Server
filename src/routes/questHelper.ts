@@ -11,7 +11,7 @@ export async function rewardXpAndProgressQuests(
   // 1. Record daily activity (for streaks)
   const today = new Date()
   today.setUTCHours(0, 0, 0, 0)
-  
+
   const existingActivity = await prisma.dailyActivity.findUnique({
     where: { userId_date: { userId, date: today } },
   })
@@ -82,5 +82,37 @@ export async function rewardXpAndProgressQuests(
       where: { id: streakQuest.id },
       data: { progress: 1, completed: true },
     })
+  }
+
+  // complete_scenario: any scenario completion counts
+  if (scenarioId) {
+    const scenarioQuest = activeQuests.find(q => q.type === "complete_scenario")
+    if (scenarioQuest) {
+      await prisma.dailyQuest.update({
+        where: { id: scenarioQuest.id },
+        data: { progress: scenarioQuest.progress + 1, completed: true },
+      })
+    }
+  }
+
+  // debug_streak: complete a scenario whose title contains "bug" or "debug"
+  if (scenarioId) {
+    const debugQuest = activeQuests.find(q => q.type === "debug_streak")
+    if (debugQuest) {
+      const scenario = await prisma.scenario.findUnique({
+        where: { id: scenarioId },
+        select: { title: true },
+      })
+      if (scenario) {
+        const isDebug = /bug|debug/i.test(scenario.title)
+        if (isDebug) {
+          const newProgress = debugQuest.progress + 1
+          await prisma.dailyQuest.update({
+            where: { id: debugQuest.id },
+            data: { progress: newProgress, completed: newProgress >= debugQuest.target },
+          })
+        }
+      }
+    }
   }
 }

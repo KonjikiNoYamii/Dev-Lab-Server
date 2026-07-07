@@ -9,6 +9,8 @@ const QUEST_TYPES = [
   { type: "complete_quizzes", target: 2, reward: 100 },
   { type: "complete_lessons", target: 2, reward: 100 },
   { type: "streak_maintain", target: 1, reward: 100 },
+  { type: "complete_scenario", target: 1, reward: 100 },
+  { type: "debug_streak", target: 3, reward: 150 },
 ]
 
 router.get("/api/quests", async (req: Request, res: Response) => {
@@ -74,7 +76,8 @@ router.post("/api/quests/:id/progress", async (req: Request, res: Response) => {
     return
   }
 
-  const newProgress = quest.progress + amount
+  const capped = Math.max(0, Math.min(amount, quest.target - quest.progress))
+  const newProgress = quest.progress + capped
   const completed = newProgress >= quest.target
 
   const updated = await prisma.dailyQuest.update({

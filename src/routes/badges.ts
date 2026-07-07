@@ -12,6 +12,14 @@ const BADGE_DEFS: Record<string, { label: string; desc: string; icon: string }> 
   xp_1000: { label: "XP 1000", desc: "Earn 1000 XP", icon: "⭐" },
   all_fundamentals: { label: "All Fundamentals", desc: "Complete all fundamentals scenarios", icon: "🏆" },
   all_devops: { label: "All DevOps", desc: "Complete all devops scenarios", icon: "🏆" },
+  // Track-specific badges from Fondasi Pemrograman curriculum plan
+  first_hello_world: { label: "Halo, Dunia!", desc: "Menjalankan program pertama di terminal", icon: "terminal" },
+  git_initiate: { label: "Git Initiate", desc: "Push commit pertama menggunakan Git", icon: "git-branch" },
+  bug_hunter: { label: "Pemburu Bug", desc: "Berhasil memperbaiki bug dengan skor sempurna", icon: "bug" },
+  oop_architect: { label: "Arsitek OOP", desc: "Menyelesaikan proyek OOP pertama", icon: "layers" },
+  first_api_call: { label: "Panggilan Pertama", desc: "Berhasil mengambil data dari API publik", icon: "globe" },
+  checkpoint_passed: { label: "Lolos Checkpoint", desc: "Lulus ujian checkpoint dengan skor tinggi", icon: "check-circle" },
+  fundamental_graduate: { label: "Lulusan Fondasi", desc: "Menyelesaikan seluruh track Fondasi Pemrograman", icon: "graduation-cap" },
 }
 
 async function checkAndUnlockBadge(userId: string, slug: string): Promise<boolean> {
@@ -38,6 +46,14 @@ async function checkAndUnlockBadge(userId: string, slug: string): Promise<boolea
     return true
   }
   return false
+}
+
+async function getScenarioId(trackSlug: string, moduleOrder: number, scenarioOrder: number): Promise<string | null> {
+  const mod = await prisma.module.findFirst({
+    where: { track: { slug: trackSlug }, order: moduleOrder },
+    include: { scenarios: { orderBy: { order: "asc" }, skip: scenarioOrder - 1, take: 1, select: { id: true } } },
+  })
+  return mod?.scenarios[0]?.id ?? null
 }
 
 async function checkCondition(userId: string, slug: string): Promise<boolean> {
@@ -112,6 +128,80 @@ async function checkCondition(userId: string, slug: string): Promise<boolean> {
       })
       // Require 50%+ completion for devops
       return completed >= Math.ceil(allIds.length / 2)
+    }
+    // ── Fondasi Pemrograman track badges ──
+    case "first_hello_world": {
+      const id1 = await getScenarioId("fundamentals", 1, 1)
+      if (!id1) return false
+      const p = await prisma.userProgress.findUnique({
+        where: { userId_scenarioId: { userId, scenarioId: id1 } },
+      })
+      return p?.completed === true
+    }
+    case "git_initiate": {
+      const id2 = await getScenarioId("fundamentals", 3, 1)
+      if (!id2) return false
+      const p = await prisma.userProgress.findUnique({
+        where: { userId_scenarioId: { userId, scenarioId: id2 } },
+      })
+      return p?.completed === true
+    }
+    case "bug_hunter": {
+      // Scenario 8.4 (order 4 in modul 8 "Debugging & Error Handling") — try/except lesson
+      const id3 = await getScenarioId("fundamentals", 8, 4)
+      if (!id3) return false
+      const p = await prisma.userProgress.findUnique({
+        where: { userId_scenarioId: { userId, scenarioId: id3 } },
+      })
+      return p?.completed === true && (p.score ?? 0) >= 100
+    }
+    case "oop_architect": {
+      // Complete any scenario in Modul 10 (OOP Dasar) — first scenario is order 1
+      const mod10 = await prisma.module.findFirst({
+        where: { track: { slug: "fundamentals" }, order: 10 },
+        include: { scenarios: { select: { id: true }, orderBy: { order: "asc" } } },
+      })
+      if (!mod10 || mod10.scenarios.length === 0) return false
+      const ids = mod10.scenarios.map(s => s.id)
+      const completed = await prisma.userProgress.count({
+        where: { userId, scenarioId: { in: ids }, completed: true },
+      })
+      return completed > 0
+    }
+    case "first_api_call": {
+      // Complete any scenario in Modul 11 (File I/O & Data Eksternal)
+      const mod11 = await prisma.module.findFirst({
+        where: { track: { slug: "fundamentals" }, order: 11 },
+        include: { scenarios: { select: { id: true }, orderBy: { order: "asc" } } },
+      })
+      if (!mod11 || mod11.scenarios.length === 0) return false
+      const ids = mod11.scenarios.map(s => s.id)
+      const completed = await prisma.userProgress.count({
+        where: { userId, scenarioId: { in: ids }, completed: true },
+      })
+      return completed > 0
+    }
+    case "checkpoint_passed": {
+      // Scenario 12.4 (order 4 in modul 12) — exam-type scenario with score >= 70
+      const id4 = await getScenarioId("fundamentals", 12, 4)
+      if (!id4) return false
+      const p = await prisma.userProgress.findUnique({
+        where: { userId_scenarioId: { userId, scenarioId: id4 } },
+      })
+      return p?.completed === true && (p.score ?? 0) >= 70
+    }
+    case "fundamental_graduate": {
+      // Complete 100% of fundamentals track (same as all_fundamentals logic)
+      const modules = await prisma.module.findMany({
+        where: { track: { slug: "fundamentals" } },
+        include: { scenarios: { select: { id: true } } },
+      })
+      const allIds = modules.flatMap(m => m.scenarios.map(s => s.id))
+      if (allIds.length === 0) return false
+      const completed = await prisma.userProgress.count({
+        where: { userId, scenarioId: { in: allIds }, completed: true },
+      })
+      return completed >= allIds.length
     }
     default:
       return false
