@@ -1,6 +1,7 @@
 import http from "http"
 import express from "express"
 import cookieParser from "cookie-parser"
+import cors from "cors"
 import { authMiddleware } from "./middleware/auth.js"
 import authRoutes from "./routes/auth.js"
 import trackRoutes from "./routes/tracks.js"
@@ -24,8 +25,13 @@ import { publicRouter as techhubPublic, protectedRouter as techhubProtected } fr
 import { publicRouter as jobPublic, protectedRouter as jobProtected, companyRouter as jobCompany } from "./routes/jobs.js"
 import { companyMiddleware } from "./routes/company.js"
 import statsRoutes from "./routes/stats.js"
+import placementRoutes from "./routes/placement.js"
 import { notificationRouter, companyNotificationRouter } from "./routes/notifications.js"
+import { publicRouter as incidentPublic, protectedRouter as incidentProtected } from "./routes/incident.js"
+import playgroundRoutes from "./routes/playground.js"
+import playgroundCodeRoutes from "./routes/playground-code.js"
 import { initSocket } from "./socket.js"
+import { initDatabaseEngine } from "./engine/database.js"
 
 const app = express()
 const server = http.createServer(app)
@@ -34,6 +40,11 @@ const PORT = parseInt(process.env.PORT || "3001", 10)
 app.use(express.json({ limit: "10mb" }))
 app.use(express.urlencoded({ extended: true }))
 app.use(cookieParser())
+
+app.use(cors({
+  origin: process.env.FRONTEND_URL || "http://localhost:5173",
+  credentials: true,
+}))
 
 // Simple in-memory rate limiter
 const rateLimitMap = new Map<string, { count: number; resetAt: number }>()
@@ -74,11 +85,25 @@ app.use(rateLimit(100, 60000))
 // Stats endpoint (public read-only)
 app.use(statsRoutes)
 
+// Incident public routes (list scenarios, get detail) — before authMiddleware so unauthenticated users can browse
+app.use("/api/incident", incidentPublic)
+
 // Company public routes (login, register, exam) — before auth
 app.use(companyPublic)
 
 app.use(authMiddleware)
+
+// Rate limiting for specific protected endpoints (after auth, before route handlers)
+app.use("/api/progress", rateLimit(30, 60000))
+app.use("/api/lab", rateLimit(60, 60000))
+app.use("/api/incident", rateLimit(60, 60000))
+app.use("/api/community", rateLimit(10, 60000))
+app.use("/api/scenarios", rateLimit(20, 60000))
+app.use("/api/ai", rateLimit(10, 60000))
+
+app.use("/api/incident", incidentProtected)
 app.use(notificationRouter)
+app.use(placementRoutes)
 app.use(trackRoutes)
 app.use(progressRoutes)
 app.use(labRoutes)
@@ -87,6 +112,8 @@ app.use(leaderboardRoutes)
 app.use(commentRoutes)
 app.use(xpHistoryRoutes)
 app.use(questRoutes)
+app.use(playgroundRoutes)
+app.use(playgroundCodeRoutes)
 app.use(badgeRoutes)
 app.use(communityProtected)
 app.use(assignmentProtected)
@@ -95,11 +122,11 @@ app.use(jobProtected)
 app.use(examRoutes)
 app.use(techhubProtected)
 app.use(credentialRoutes)
+app.use(flagRoutes)
 app.use(companyRoutes)
 app.use(companyMiddleware)
 app.use(companyNotificationRouter)
 app.use(jobCompany)
-app.use(flagRoutes)
 
 // 404 handler
 app.use((_req, res) => {
@@ -113,6 +140,10 @@ app.use((err: any, _req: any, res: any, _next: any) => {
 })
 
 initSocket(server)
+
+initDatabaseEngine().then(() => {
+  console.log("SQLite database engine initialized")
+})
 
 server.listen(PORT, "0.0.0.0", () => {
   console.log(`DevLab Academy API running at http://localhost:${PORT}`)

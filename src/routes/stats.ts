@@ -7,7 +7,7 @@ const router = Router()
 router.get("/api/users", async (_req: Request, res: Response) => {
   try {
     const users = await prisma.user.findMany({
-      select: { id: true, email: true, name: true, title: true, avatar: true, openToWork: true },
+      select: { id: true, name: true, title: true, avatar: true, openToWork: true },
       take: 100,
       orderBy: { createdAt: "desc" },
     })

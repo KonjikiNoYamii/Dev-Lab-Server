@@ -12,6 +12,7 @@ declare global {
 }
 
 export async function authMiddleware(req: Request, res: Response, next: NextFunction) {
+  if (req.userId) { next(); return }
   const token = req.cookies?.token
   if (!token) {
     if (req.cookies?.company_token) {
