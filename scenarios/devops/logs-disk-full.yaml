@@ -1,0 +1,91 @@
+slug: devops-logs-disk-full
+track: devops
+title: "Disk Penuh Akibat Log — No Space Left"
+difficulty: beginner
+timeLimit: 600
+xpReward: 150
+description: |
+  Aplikasi tiba-tiba error "No space left on device".
+  Ternyata log file membengkak tak terkendali karena debug
+  logging masih aktif. Bersihkan disk dan atur log rotation.
+
+initialState:
+  services:
+    nginx: running
+    sshd: running
+  processes:
+    - name: nginx
+      pid: 1250
+      user: root
+      cpu: 0.1
+      mem: 0.3
+      state: Ss
+      port: 80
+    - name: sshd
+      pid: 876
+      user: root
+      cpu: 0.1
+      mem: 0.2
+      state: Ss
+      port: 22
+    - name: bash
+      pid: 789
+      user: root
+      cpu: 0
+      mem: 0.1
+      state: Ss
+  ports:
+    22: 876
+    80: 1250
+  files:
+    /var/log/nginx/access.log: |
+      Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident sunt in culpa qui officia deserunt mollit anim id est laborum.
+      (file ini berukuran 12GB dan terus membesar — debug logging masih menyala)
+    /var/log/nginx/error.log: |
+      [error] connect() failed (111: Connection refused) while connecting to upstream
+      [error] connect() failed (111: Connection refused) while connecting to upstream
+      (file ini berukuran 3GB — penuh dengan error berulang)
+    /tmp/large-debug.tar: |
+      (debug archive 4GB — aman dihapus)
+    /etc/logrotate.d/nginx: |
+      /var/log/nginx/*.log {
+          weekly
+          rotate 4
+      }
+    /etc/nginx/nginx.conf: |
+      http {
+          access_log /var/log/nginx/access.log debug;
+          error_log /var/log/nginx/error.log debug;
+      }
+  http:
+    localhost:
+      status: 200
+      body: "<html><body><h1>OK</h1></body></html>"
+
+checks:
+  - id: large-logs-cleaned
+    label: "Log file besar dibersihkan"
+    type: file_size_check
+    params: { file: "/var/log/nginx/access.log", maxSize: "1KB" }
+    score: 25
+  - id: debug-archive-removed
+    label: "Archive debugging besar dihapus"
+    type: file_not_exists
+    params: { file: "/tmp/large-debug.tar" }
+    score: 25
+  - id: debug-logging-disabled
+    label: "Debug logging dimatikan di konfigurasi nginx"
+    type: file_content
+    params: { file: "/etc/nginx/nginx.conf", contains: "access_log /var/log/nginx/access.log;" }
+    score: 25
+  - id: logrotate-compress
+    label: "Log rotation sudah pakai kompresi"
+    type: file_content
+    params: { file: "/etc/logrotate.d/nginx", contains: "compress" }
+    score: 25
+
+hints:
+  - "Cek penggunaan disk dengan df — lihat apakah ada partisi yang penuh"
+  - "Cari file besar di /var/log/ dan /tmp/ yang bisa dibersihkan"
+  - "Gunakan truncate atau rm untuk membersihkan file yang tidak diperlukan"
+  - "Pastikan konfigurasi log rotation sudah optimal agar masalah tidak terulang"

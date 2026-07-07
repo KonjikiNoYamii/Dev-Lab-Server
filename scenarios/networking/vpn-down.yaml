@@ -1,0 +1,89 @@
+slug: networking-vpn-down
+track: networking
+title: "VPN Tunnel Tiba-tiba Putus"
+difficulty: advanced
+timeLimit: 900
+xpReward: 250
+description: |
+  Remote worker tidak bisa terhubung ke jaringan kantor
+  melalui VPN. Tunnel VPN tampaknya bermasalah.
+  Diagnosa penyebabnya dan pulihkan koneksi.
+
+initialState:
+  services:
+    openvpn: failed
+    nginx: running
+    sshd: running
+  processes:
+    - name: openvpn
+      pid: 0
+      state: dead
+    - name: nginx
+      pid: 1250
+      user: root
+      cpu: 0.1
+      mem: 0.3
+      state: Ss
+      port: 80
+    - name: sshd
+      pid: 876
+      user: root
+      cpu: 0.1
+      mem: 0.2
+      state: Ss
+      port: 22
+    - name: bash
+      pid: 789
+      user: root
+      cpu: 0
+      mem: 0.1
+      state: Ss
+  ports:
+    22: 876
+    80: 1250
+  files:
+    /var/log/openvpn.log: |
+      Mon Jun 15 08:00:01 2026 OpenVPN 2.5.1 x86_64-linux-gnu
+      Mon Jun 15 08:00:01 2026 WARNING: Using --management on a TCP port without passwords
+      Mon Jun 15 08:00:01 2026 Note: Cannot open TUN/TAP dev /dev/net/tun: No such device
+      Mon Jun 15 08:00:01 2026 Exiting due to fatal error
+    /etc/openvpn/server.conf: |
+      port 1194
+      proto udp
+      dev tun
+      ca ca.crt
+      cert server.crt
+      key server.key
+      dh dh.pem
+      server 10.8.0.0 255.255.255.0
+      push "redirect-gateway def1 bypass-dhcp"
+    /etc/sysctl.conf: |
+      net.ipv4.ip_forward=0
+      #net.ipv6.conf.all.forwarding=1
+  http:
+    localhost:
+      status: 200
+      body: "<html><body><h1>OK</h1></body></html>"
+
+checks:
+  - id: ip-forwarding-enabled
+    label: "IP forwarding diaktifkan"
+    type: file_content
+    params: { file: "/etc/sysctl.conf", contains: "net.ipv4.ip_forward=1" }
+    score: 35
+  - id: vpn-service-running
+    label: "OpenVPN service berjalan"
+    type: service_active
+    params: { service: "openvpn" }
+    score: 35
+  - id: vpn-port-open
+    label: "Port VPN (1194) terbuka"
+    type: port_listening
+    params: { port: 1194 }
+    score: 30
+
+hints:
+  - "Cek status OpenVPN — kenapa service-nya mati?"
+  - "Lihat log OpenVPN untuk tahu error apa yang terjadi"
+  - "Periksa apakah modul TUN/TAP tersedia di sistem?"
+  - "Jangan lupa aktifkan IP forwarding agar routing VPN berfungsi"

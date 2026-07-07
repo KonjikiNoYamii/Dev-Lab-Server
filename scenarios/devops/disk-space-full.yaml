@@ -1,0 +1,102 @@
+slug: devops-disk-space-full
+track: devops
+title: "Disk Penuh — Server Kehabisan Ruang"
+difficulty: beginner
+timeLimit: 600
+xpReward: 150
+description: |
+  Monitoring melaporkan disk usage mencapai 100%.
+  Aplikasi mulai gagal menyimpan data.
+  Temukan file atau direktori yang memenuhi disk dan bersihkan.
+
+initialState:
+  services:
+    nginx: running
+    mysql: running
+    sshd: running
+    cron: running
+  processes:
+    - name: nginx
+      pid: 1250
+      user: root
+      cpu: 0.1
+      mem: 0.3
+      state: Ss
+    - name: nginx
+      pid: 1251
+      user: www-data
+      cpu: 0.5
+      mem: 0.5
+      state: Ssl
+      port: 80
+    - name: mysqld
+      pid: 890
+      user: mysql
+      cpu: 2.1
+      mem: 1.5
+      state: Ssl
+    - name: bash
+      pid: 789
+      user: root
+      cpu: 0
+      mem: 0.1
+      state: Ss
+  ports:
+    80: 1250
+    3306: 890
+  files:
+    /var/log/nginx/access.log: |
+      127.0.0.1 - - [15/Jun/2026:08:00:01 +0000] "GET / HTTP/1.1" 200 1234
+      127.0.0.1 - - [15/Jun/2026:08:00:02 +0000] "GET / HTTP/1.1" 200 1234
+      ... (file sangat besar — 2GB)
+    /var/log/mysql/slow-query.log: |
+      # Time: 2026-06-15T08:00:01.123456Z
+      # User@Host: root[root] @ localhost []
+      # Query_time: 12.345  Lock_time: 0.001
+      SELECT * FROM large_table WHERE ...
+      ... (file sangat besar — 1.5GB)
+    /tmp/large-debug.tar: |
+      (binary debug archive — 3GB — tidak diperlukan)
+    /var/log/syslog: |
+      Jun 15 08:15:01 devbox kernel: EXT4-fs warning: remaining 0 blocks
+      Jun 15 08:15:01 devbox kernel: EXT4-fs error: device sda1: no more space left
+      Jun 15 08:17:30 devbox mysqld[890]: Disk full, write to slow-query.log failed
+    /etc/logrotate.d/nginx: |
+      /var/log/nginx/*.log {
+          daily
+          rotate 7
+          compress
+          delaycompress
+          missingok
+          notifempty
+      }
+  http:
+    localhost:
+      status: 503
+      body: "<html><body><h1>503 Service Unavailable — Disk Full</h1></body></html>"
+
+checks:
+  - id: temp-cleaned
+    label: "File sampah di /tmp dibersihkan"
+    type: file_not_exists
+    params: { file: "/tmp/large-debug.tar" }
+    score: 30
+  - id: log-rotated
+    label: "Log nginx dibersihkan (dirotasi)"
+    type: file_empty
+    params: { file: "/var/log/nginx/access.log" }
+    score: 30
+  - id: http-200
+    label: "Website kembali bisa diakses (HTTP 200)"
+    type: http_status
+    params: { url: "http://localhost", expectedCode: 200 }
+    score: 40
+
+hints:
+  - "Cek penggunaan disk dengan perintah yang biasa digunakan untuk melihat kapasitas filesystem"
+  - "Cari file atau direktori besar yang mungkin tidak dibutuhkan (petunjuk: cek /tmp dan /var/log)"
+  - "Baca log sistem — mungkin ada petunjuk tentang apa yang menyebabkan disk penuh"
+  - "File sampah di /tmp bisa dihapus dengan aman (ingat perintah untuk menghapus file)"
+  - "Log nginx yang besar bisa dikosongkan tanpa menghapus file-nya (cari perintah truncate)"
+  - "Setelah disk clean, service nginx mungkin perlu di-restart agar berfungsi normal"
+  - "Pastikan website sudah bisa diakses kembali dengan alat yang tepat"

@@ -1,0 +1,114 @@
+slug: security-ddos-attack
+track: security
+title: "Serangan DDoS — Server Kewalahan"
+difficulty: advanced
+timeLimit: 900
+xpReward: 300
+description: |
+  Server tiba-tiba melambat drastis. Ada lonjakan koneksi
+  dari ribuan IP berbeda. Website kadang bisa diakses kadang
+  timeout. Identifikasi dan mitigasi serangan DDoS.
+
+initialState:
+  services:
+    nginx: running
+    sshd: running
+    fail2ban: running
+  processes:
+    - name: nginx
+      pid: 1250
+      user: root
+      cpu: 45.2
+      mem: 2.3
+      state: Ss
+      port: 80
+    - name: nginx
+      pid: 1251
+      user: www-data
+      cpu: 38.7
+      mem: 1.8
+      state: Ssl
+    - name: nginx
+      pid: 1252
+      user: www-data
+      cpu: 35.1
+      mem: 1.6
+      state: Ssl
+    - name: nginx
+      pid: 1253
+      user: www-data
+      cpu: 41.3
+      mem: 2.1
+      state: Ssl
+    - name: sshd
+      pid: 876
+      user: root
+      cpu: 0.1
+      mem: 0.2
+      state: Ss
+      port: 22
+    - name: bash
+      pid: 789
+      user: root
+      cpu: 0
+      mem: 0.1
+      state: Ss
+  ports:
+    22: 876
+    80: 1250
+  files:
+    /var/log/nginx/access.log: |
+      192.168.1.1 - - [15/Jun/2026:10:00:01 +0000] "GET / HTTP/1.1" 200 1234
+      10.0.0.1 - - [15/Jun/2026:10:00:02 +0000] "GET / HTTP/1.1" 200 1234
+      172.16.0.1 - - [15/Jun/2026:10:00:03 +0000] "GET / HTTP/1.1" 200 1234
+      (10.000+ requests from different IPs in last 5 minutes)
+    /var/log/syslog: |
+      Jun 15 10:00:01 devbox kernel: possible SYN flooding on port 80. Sending cookies.
+      Jun 15 10:00:02 devbox kernel: possible SYN flooding on port 80. Sending cookies.
+    /etc/nginx/nginx.conf: |
+      events {
+          worker_connections 768;
+          use epoll;
+      }
+      http {
+          access_log /var/log/nginx/access.log;
+          error_log /var/log/nginx/error.log;
+          include /etc/nginx/sites-enabled/*;
+      }
+    /etc/fail2ban/jail.local: |
+      [sshd]
+      enabled = true
+      maxretry = 5
+  http:
+    localhost:
+      status: 503
+      body: "<html><body><h1>503 — Server Overloaded</h1></body></html>"
+
+checks:
+  - id: rate-limit-configured
+    label: "Rate limiting diaktifkan di nginx"
+    type: file_content
+    params: { file: "/etc/nginx/nginx.conf", contains: "limit_req_zone" }
+    score: 30
+  - id: fail2ban-nginx
+    label: "Fail2ban dikonfigurasi untuk nginx"
+    type: file_content
+    params: { file: "/etc/fail2ban/jail.local", contains: "nginx" }
+    score: 30
+  - id: connection-limit
+    label: "Connection limiting diaktifkan"
+    type: file_content
+    params: { file: "/etc/nginx/nginx.conf", contains: "limit_conn_zone" }
+    score: 25
+  - id: http-200
+    label: "Website kembali normal"
+    type: http_status
+    params: { url: "http://localhost", expectedCode: 200 }
+    score: 15
+
+hints:
+  - "Cek log sistem — ada indikasi serangan SYN flooding"
+  - "Lihat log akses nginx — perhatikan pola request yang mencurigakan"
+  - "Aktifkan rate limiting di konfigurasi nginx untuk membatasi request per IP"
+  - "Konfigurasi fail2ban untuk memblokir IP yang melakukan request berlebihan"
+  - "Restart nginx setelah perubahan konfigurasi agar diterapkan"

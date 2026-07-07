@@ -1,0 +1,79 @@
+slug: devops-container-oom
+track: devops
+title: "Container Killed — Out of Memory"
+difficulty: advanced
+timeLimit: 900
+xpReward: 250
+description: |
+  Container aplikasi tiba-tiba mati dengan status "OOMKilled".
+  Application Performance Monitoring menunjukkan lonjakan memory.
+  Cari tahu apa yang menyebabkan memory bocor dan stabilkan sistem.
+
+initialState:
+  services:
+    docker: running
+    nginx: running
+    sshd: running
+  processes:
+    - name: dockerd
+      pid: 1024
+      user: root
+      cpu: 0.5
+      mem: 1.2
+      state: Ssl
+    - name: nginx
+      pid: 1250
+      user: root
+      cpu: 0.1
+      mem: 0.3
+      state: Ss
+    - name: bash
+      pid: 789
+      user: root
+      cpu: 0
+      mem: 0.1
+      state: Ss
+  ports:
+    80: 1250
+  files:
+    /var/log/syslog: |
+      Jun 15 11:30:01 devbox kernel: Memory cgroup out of memory: Killed process 2341 (node)
+      Jun 15 11:30:01 devbox kernel: oom-kill: constraining gfp_mask=0x200da
+      Jun 15 11:30:01 devbox systemd[1]: docker.container@app.service: Main process exited, code=exited, status=137/OOM
+    /var/log/nginx/error.log: |
+      2026/06/15 11:30:02 [error] connect() failed (111: Connection refused)
+    /etc/docker/daemon.json: |
+      {
+        "log-driver": "json-file",
+        "log-opts": {
+          "max-size": "1m",
+          "max-file": "3"
+        }
+      }
+  http:
+    localhost:
+      status: 502
+      body: "<html><body><h1>502 Application Unavailable</h1></body></html>"
+
+checks:
+  - id: memory-limit-set
+    label: "Memory limit dipasang di daemon.json"
+    type: file_content
+    params: { file: "/etc/docker/daemon.json", contains: "\"memory\": \"512m\"" }
+    score: 40
+  - id: docker-http-ok
+    label: "Container aplikasi bisa diakses via HTTP"
+    type: http_status
+    params: { url: "http://localhost", expectedCode: 200 }
+    score: 35
+  - id: docker-restarted
+    label: "Docker daemon di-restart setelah konfigurasi"
+    type: service_active
+    params: { service: "docker" }
+    score: 25
+
+hints:
+  - "Cek log sistem — cari tahu proses apa yang kena OOM"
+  - "Periksa konfigurasi Docker daemon — apakah sudah ada memory limit?"
+  - "Container perlu memory limit agar tidak membebani host"
+  - "Restart service yang diperlukan setelah konfigurasi diperbaiki"

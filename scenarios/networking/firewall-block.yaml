@@ -1,0 +1,79 @@
+slug: networking-firewall-block
+track: networking
+title: "Firewall Salah Konfigurasi — Service Terblokir"
+difficulty: beginner
+timeLimit: 600
+xpReward: 150
+description: |
+  Admin baru saja mengubah konfigurasi firewall dan sekarang
+  website tidak bisa diakses dari luar. Service internal masih
+  berjalan normal. Temukan aturan firewall yang salah dan perbaiki.
+
+initialState:
+  services:
+    nginx: running
+    sshd: running
+    ufw: active
+  processes:
+    - name: nginx
+      pid: 1250
+      user: root
+      cpu: 0.1
+      mem: 0.3
+      state: Ss
+      port: 80
+    - name: sshd
+      pid: 876
+      user: root
+      cpu: 0.1
+      mem: 0.2
+      state: Ss
+      port: 22
+    - name: bash
+      pid: 789
+      user: root
+      cpu: 0
+      mem: 0.1
+      state: Ss
+  ports:
+    22: 876
+    80: 1250
+  files:
+    /etc/ufw/user.rules: |
+      *filter
+      :ufw-user-input - [0:0]
+      :ufw-user-output - [0:0]
+      :ufw-user-forward - [0:0]
+      -A ufw-user-input -p tcp --dport 22 -j ACCEPT
+      -A ufw-user-input -p tcp --dport 80 -j DROP
+      COMMIT
+    /var/log/ufw.log: |
+      Jun 15 08:00:01 devbox kernel: [UFW BLOCK] IN=eth0 OUT= MAC=... SRC=10.0.0.1 DST=... PROTO=TCP DPORT=80
+      Jun 15 08:00:02 devbox kernel: [UFW BLOCK] IN=eth0 OUT= MAC=... SRC=10.0.0.2 DST=... PROTO=TCP DPORT=80
+  http:
+    localhost:
+      status: 200
+      body: "<html><body><h1>OK (local only)</h1></body></html>"
+
+checks:
+  - id: port-80-allowed
+    label: "Port 80 diizinkan di firewall"
+    type: file_content
+    params: { file: "/etc/ufw/user.rules", contains: "80 -j ACCEPT" }
+    score: 40
+  - id: ufw-active
+    label: "Firewall UFW aktif"
+    type: service_active
+    params: { service: "ufw" }
+    score: 30
+  - id: http-200
+    label: "Website bisa diakses dari luar"
+    type: http_status
+    params: { url: "localhost", expectedCode: 200 }
+    score: 30
+
+hints:
+  - "Cek apakah ada service yang berjalan di port 80 — kenapa websitenya tidak bisa diakses?"
+  - "Periksa aturan firewall — mungkin ada port yang terblokir"
+  - "Lihat log UFW untuk melihat koneksi yang diblokir"
+  - "Ubah aturan DROP menjadi ACCEPT untuk port 80 di konfigurasi firewall"

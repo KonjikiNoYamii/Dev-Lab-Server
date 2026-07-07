@@ -1,0 +1,90 @@
+slug: security-compromised-user
+track: security
+title: "Akun Pengguna Disusupi — Unauthorized Access"
+difficulty: advanced
+timeLimit: 900
+xpReward: 300
+description: |
+  Security team mendeteksi aktivitas mencurigakan dari akun
+  user 'developer'. Ada login dari IP asing di jam tidak biasa.
+  Investigasi akun yang disusupi dan amankan sistem.
+
+initialState:
+  services:
+    sshd: running
+    fail2ban: running
+  processes:
+    - name: sshd
+      pid: 876
+      user: root
+      cpu: 0.3
+      mem: 0.2
+      state: Ss
+      port: 22
+    - name: bash
+      pid: 4521
+      user: developer
+      cpu: 5.2
+      mem: 2.1
+      state: S
+    - name: python3
+      pid: 5123
+      user: developer
+      cpu: 45.3
+      mem: 8.5
+      state: S
+    - name: bash
+      pid: 789
+      user: root
+      cpu: 0
+      mem: 0.1
+      state: Ss
+  ports:
+    22: 876
+  files:
+    /var/log/auth.log: |
+      Jun 15 02:30:01 devbox sshd[2341]: Accepted password for developer from 185.220.101.34 port 54321 ssh2
+      Jun 15 02:30:02 devbox sshd[2341]: session opened for user developer by (uid=0)
+      Jun 15 03:15:22 devbox sudo: developer : TTY=pts/1 ; USER=root ; COMMAND=/bin/bash
+      Jun 15 03:15:23 devbox sudo: developer : TTY=pts/1 ; USER=root ; COMMAND=/usr/bin/apt install crypto-miner
+      Jun 15 03:16:00 devbox sudo: developer : TTY=pts/1 ; USER=root ; COMMAND=/usr/bin/killall -9 python3
+    /etc/passwd: |
+      root:x:0:0:root:/root:/bin/bash
+      developer:x:1001:1001:Developer,,,:/home/developer:/bin/bash
+      tempadmin:x:1002:1002:Temp Admin,,,:/home/tempadmin:/bin/bash
+    /home/developer/.ssh/authorized_keys: |
+      ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQDD... attacker@evil
+      ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQCC... developer@work
+    /etc/ssh/sshd_config: |
+      Port 22
+      PermitRootLogin no
+      PasswordAuthentication yes
+      AllowUsers developer tempadmin
+  http:
+    localhost:
+      status: 200
+      body: "<html><body><h1>OK</h1></body></html>"
+
+checks:
+  - id: malicious-process-killed
+    label: "Proses mencurigakan (python3) dihentikan"
+    type: process_not_exists
+    params: { name: "python3" }
+    score: 35
+  - id: ssh-password-auth-disabled
+    label: "Password authentication dimatikan"
+    type: file_content
+    params: { file: "/etc/ssh/sshd_config", contains: "PasswordAuthentication no" }
+    score: 35
+  - id: ssh-port-changed
+    label: "Port SSH diubah ke port non-standar"
+    type: file_content
+    params: { file: "/etc/ssh/sshd_config", contains: "Port 2222" }
+    score: 30
+
+hints:
+  - "Cek log autentikasi — cari login yang mencurigakan dari IP asing"
+  - "Lihat proses yang berjalan — apakah ada proses aneh dengan CPU tinggi?"
+  - "Periksa kunci SSH di home directory user yang disusupi"
+  - "Hapus akses yang tidak sah, matikan proses mencurigakan, dan perkuat konfigurasi SSH"
+  - "Nonaktifkan autentikasi password dan ganti port SSH untuk mencegah serangan lanjutan"

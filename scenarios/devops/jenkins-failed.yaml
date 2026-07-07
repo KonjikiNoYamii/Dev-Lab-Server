@@ -1,0 +1,97 @@
+slug: devops-jenkins-failed
+track: devops
+title: "CI/CD Pipeline Gagal — Jenkins Down"
+difficulty: medium
+timeLimit: 900
+xpReward: 250
+description: |
+  Tim development melaporkan pipeline CI/CD tidak berjalan
+  sejak pagi. Jenkins service mati dan build tertahan.
+  Cari penyebabnya dan aktifkan kembali.
+
+initialState:
+  services:
+    jenkins: failed
+    nginx: running
+    sshd: running
+  processes:
+    - name: java
+      pid: 0
+      state: dead
+    - name: nginx
+      pid: 1250
+      user: root
+      cpu: 0.1
+      mem: 0.3
+      state: Ss
+      port: 80
+    - name: sshd
+      pid: 876
+      user: root
+      cpu: 0.1
+      mem: 0.2
+      state: Ss
+      port: 22
+    - name: bash
+      pid: 789
+      user: root
+      cpu: 0
+      mem: 0.1
+      state: Ss
+  ports:
+    22: 876
+    80: 1250
+  files:
+    /var/log/jenkins/jenkins.log: |
+      2026-06-15 06:00:01.234+0000 [id=1] INFO    jenkins.InitReactorRunner#onAttained: Started all plugins
+      2026-06-15 06:00:05.678+0000 [id=1] WARNING o.e.j.s.handler.ContextHandler#doStop: Stopped o.e.j.w.WebAppContext@7a8c8d8f{/,file:///var/cache/jenkins/war/,null,STOPPED}
+      2026-06-15 06:00:05.679+0000 [id=1] SEVERE  jenkins.util.SystemProperties#onInit: Jenkins is about to shutdown
+      2026-06-15 06:00:05.680+0000 [id=1] SEVERE  h.hudson.model.UpdateSite#updateSource: Failed to connect to update center
+    /var/lib/jenkins/config.xml: |
+      <?xml version='1.1' encoding='UTF-8'?>
+      <hudson>
+        <numExecutors>2</numExecutors>
+        <mode>NORMAL</mode>
+        <useSecurity>false</useSecurity>
+        <authorizationStrategy class="hudson.security.AuthorizationStrategy$Unsecured"/>
+      </hudson>
+    /etc/default/jenkins: |
+      JAVA_ARGS="-Xmx256m"
+      JENKINS_PORT=8080
+    /etc/nginx/sites-enabled/jenkins: |
+      server {
+          listen 80;
+          location /jenkins {
+              proxy_pass http://localhost:8080;
+          }
+      }
+  http:
+    localhost:
+      status: 502
+      body: "<html><body><h1>502 Jenkins Unavailable</h1></body></html>"
+    localhost:8080:
+      status: 502
+      body: "<html><body><h1>502 Connection Refused</h1></body></html>"
+
+checks:
+  - id: jenkins-service-running
+    label: "Jenkins service berjalan"
+    type: service_active
+    params: { service: "jenkins" }
+    score: 40
+  - id: jenkins-port-accessible
+    label: "Jenkins bisa diakses via proxy"
+    type: http_status
+    params: { url: "http://localhost/jenkins", expectedCode: 200 }
+    score: 30
+  - id: java-memory-adequate
+    label: "Memory Java dinaikkan dari 256m"
+    type: file_content
+    params: { file: "/etc/default/jenkins", contains: "Xmx512m" }
+    score: 30
+
+hints:
+  - "Cek status Jenkins — apakah service-nya berjalan atau mati?"
+  - "Lihat log Jenkins untuk tahu penyebab kegagalan"
+  - "Periksa alokasi memory Java — mungkin perlu dinaikkan"
+  - "Setelah memperbaiki konfigurasi, restart Jenkins dan verifikasi akses"

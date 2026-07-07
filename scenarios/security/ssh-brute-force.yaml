@@ -1,0 +1,90 @@
+slug: security-ssh-brute-force
+track: security
+title: "SSH Brute Force — Server Lagi Diserang"
+difficulty: beginner
+timeLimit: 600
+xpReward: 150
+description: |
+  Server menerima ribuan percobaan login SSH dalam beberapa menit terakhir.
+  Beberapa IP asing mencoba menebak password root.
+  Amankan SSH server sebelum ada yang berhasil masuk.
+
+initialState:
+  services:
+    sshd: running
+    ufw: inactive
+    fail2ban: stopped
+  processes:
+    - name: sshd
+      pid: 876
+      user: root
+      cpu: 3.2
+      mem: 0.3
+      state: Ss
+      port: 22
+    - name: sshd
+      pid: 2341
+      user: root
+      cpu: 0.5
+      mem: 0.1
+      state: S
+    - name: sshd
+      pid: 2342
+      user: root
+      cpu: 0.5
+      mem: 0.1
+      state: S
+    - name: bash
+      pid: 789
+      user: root
+      cpu: 0
+      mem: 0.1
+      state: Ss
+  ports:
+    22: 876
+  files:
+    /var/log/auth.log: |
+      Jun 15 01:23:45 devbox sshd[2341]: Failed password for root from 192.168.1.100 port 54321 ssh2
+      Jun 15 01:23:46 devbox sshd[2342]: Failed password for root from 10.0.0.50 port 54322 ssh2
+      (ribuan percobaan gagal dalam 5 menit terakhir)
+    /etc/ssh/sshd_config: |
+      Port 22
+      PermitRootLogin yes
+      PasswordAuthentication yes
+      AllowUsers developer
+      MaxAuthTries 6
+    /etc/hosts.deny: |
+      ALL: ALL
+  http:
+    localhost:
+      status: 200
+      body: "<html><body><h1>OK</h1></body></html>"
+
+checks:
+  - id: root-login-disabled
+    label: "Login root via SSH dinonaktifkan"
+    type: file_content
+    params: { file: "/etc/ssh/sshd_config", contains: "PermitRootLogin no" }
+    score: 25
+  - id: password-auth-disabled
+    label: "Password authentication dinonaktifkan"
+    type: file_content
+    params: { file: "/etc/ssh/sshd_config", contains: "PasswordAuthentication no" }
+    score: 25
+  - id: fail2ban-active
+    label: "Fail2ban berjalan dan melindungi SSH"
+    type: service_active
+    params: { service: "fail2ban" }
+    score: 25
+  - id: ssh-port-changed
+    label: "Port SSH diubah dari default"
+    type: file_content
+    params: { file: "/etc/ssh/sshd_config", contains: "Port 2222" }
+    score: 25
+
+hints:
+  - "Cek log autentikasi — berapa banyak percobaan login gagal?"
+  - "Periksa konfigurasi SSH — apakah root bisa login langsung?"
+  - "Coba aktifkan fail2ban — itu bisa membantu memblokir IP penyerang"
+  - "Nonaktifkan login root dan password authentication untuk keamanan lebih baik"
+  - "Ubah port SSH ke port non-standar untuk mengurangi serangan otomatis"

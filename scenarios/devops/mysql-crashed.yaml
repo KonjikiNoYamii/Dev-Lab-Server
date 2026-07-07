@@ -1,0 +1,78 @@
+slug: devops-mysql-crashed
+track: devops
+title: "MySQL Tiba-tiba Crash — Database Down"
+difficulty: medium
+timeLimit: 600
+xpReward: 200
+description: |
+  Aplikasi reporting tiba-tiba error "Cannot connect to MySQL".
+  Server masih hidup tapi database server tidak merespon.
+  Cari penyebab MySQL crash dan nyalakan kembali.
+
+initialState:
+  services:
+    mysql: failed
+    nginx: running
+    sshd: running
+  processes:
+    - name: mysqld
+      pid: 0
+      state: dead
+    - name: nginx
+      pid: 1250
+      user: root
+      cpu: 0.1
+      mem: 0.3
+      state: Ss
+    - name: bash
+      pid: 789
+      user: root
+      cpu: 0
+      mem: 0.1
+      state: Ss
+  ports:
+    80: 1250
+  files:
+    /var/log/mysql/error.log: |
+      2026-06-15 10:23:45 0 [Note] InnoDB: Using Linux native AIO
+      2026-06-15 10:23:45 0 [Note] InnoDB: Starting crash recovery from checkpoint
+      2026-06-15 10:23:46 0 [ERROR] InnoDB: Missing MLOG_CHECKPOINT at offset 123456
+      2026-06-15 10:23:46 0 [ERROR] InnoDB: Plugin 'InnoDB' init function returned error
+      2026-06-15 10:23:46 0 [ERROR] Plugin 'InnoDB' registration as a STORAGE ENGINE failed
+      2026-06-15 10:23:46 0 [ERROR] Unknown/unsupported storage engine: InnoDB
+      2026-06-15 10:23:46 0 [ERROR] Aborting
+    /var/log/nginx/error.log: |
+      2026/06/15 10:24:01 [error] connect() failed (111: Connection refused) while connecting to upstream
+    /etc/mysql/my.cnf: |
+      [mysqld]
+      port = 3306
+      datadir = /var/lib/mysql
+      innodb_buffer_pool_size = 256M
+      innodb_log_file_size = 64M
+  http:
+    localhost:
+      status: 502
+      body: "<html><body><h1>502 Bad Gateway — Upstream not available</h1></body></html>"
+
+checks:
+  - id: mysql-running
+    label: "MySQL service berjalan"
+    type: service_active
+    params: { service: "mysql" }
+    score: 40
+  - id: mysql-port-listening
+    label: "Port 3306 dalam keadaan listen"
+    type: port_listening
+    params: { port: 3306 }
+    score: 30
+  - id: http-200
+    label: "Website bisa diakses (HTTP 200)"
+    type: http_status
+    params: { url: "http://localhost", expectedCode: 200 }
+    score: 30
+
+hints:
+  - "Cek status MySQL — apakah service-nya sedang berjalan atau mati?"
+  - "Lihat log error MySQL di /var/log/mysql/error.log untuk tahu penyebab crash"
+  - "Setelah tahu penyebabnya, coba restart MySQL dengan systemctl"
+  - "Pastikan website sudah bisa diakses kembali setelah MySQL nyala"

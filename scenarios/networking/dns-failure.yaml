@@ -1,0 +1,97 @@
+slug: networking-dns-failure
+track: networking
+title: "DNS Server Down — Domain Tidak Resolve"
+difficulty: medium
+timeLimit: 600
+xpReward: 200
+description: |
+  User melaporkan tidak bisa mengakses website dengan domain,
+  tapi akses via IP masih berfungsi. DNS server internal
+  mengalami masalah. Diagnosa dan perbaiki.
+
+initialState:
+  services:
+    bind9: failed
+    nginx: running
+    sshd: running
+  processes:
+    - name: named
+      pid: 0
+      state: dead
+    - name: nginx
+      pid: 1250
+      user: root
+      cpu: 0.1
+      mem: 0.3
+      state: Ss
+      port: 80
+    - name: sshd
+      pid: 876
+      user: root
+      cpu: 0.1
+      mem: 0.2
+      state: Ss
+      port: 22
+    - name: bash
+      pid: 789
+      user: root
+      cpu: 0
+      mem: 0.1
+      state: Ss
+  ports:
+    22: 876
+    80: 1250
+  files:
+    /var/log/syslog: |
+      Jun 15 10:00:01 devbox named[1142]: could not open /etc/bind/named.conf.options: file not found
+      Jun 15 10:00:01 devbox named[1142]: exiting (due to fatal error)
+    /etc/bind/named.conf: |
+      include "/etc/bind/named.conf.options";
+      include "/etc/bind/named.conf.local";
+      include "/etc/bind/named.conf.default-zones";
+    /etc/bind/named.conf.local: |
+      zone "devlab.local" {
+          type master;
+          file "/etc/bind/db.devlab.local";
+      };
+    /etc/bind/db.devlab.local: |
+      ;
+      BIND data file for devlab.local
+      $TTL    604800
+      @       IN      SOA     ns1.devlab.local. admin.devlab.local. (
+                          2026061501  ; Serial
+                          604800      ; Refresh
+                          86400       ; Retry
+                          2419200     ; Expire
+                          604800 )    ; Negative Cache TTL
+      ;
+      @       IN      NS      ns1.devlab.local.
+      @       IN      A       192.168.1.10
+      www     IN      A       192.168.1.10
+  http:
+    localhost:
+      status: 200
+      body: "<html><body><h1>OK</h1></body></html>"
+
+checks:
+  - id: options-file-created
+    label: "File options DNS dibuat dengan konfigurasi"
+    type: file_content
+    params: { file: "/etc/bind/named.conf.options", contains: "options" }
+    score: 40
+  - id: dns-service-running
+    label: "DNS server (bind9) berjalan"
+    type: service_active
+    params: { service: "bind9" }
+    score: 35
+  - id: dns-resolvable
+    label: "DNS bisa resolve domain internal"
+    type: dns_resolvable
+    params: { hostname: "www.devlab.local" }
+    score: 25
+
+hints:
+  - "Cek status bind9 — kenapa service-nya tidak berjalan?"
+  - "Lihat log sistem untuk tahu error spesifiknya"
+  - "Periksa file konfigurasi yang di-include oleh named.conf"
+  - "Buat file konfigurasi yang hilang, lalu start service DNS"

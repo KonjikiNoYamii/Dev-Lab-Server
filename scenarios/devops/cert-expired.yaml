@@ -1,0 +1,87 @@
+slug: devops-cert-expired
+track: devops
+title: "SSL Certificate Expired — Website Error"
+difficulty: medium
+timeLimit: 600
+xpReward: 200
+description: |
+  Pengguna mulai melaporkan "NET::ERR_CERT_DATE_INVALID"
+  saat mengakses website. Sertifikat SSL sudah kedaluwarsa
+  dan perlu diperbarui. Temukan dan perbaiki masalah SSL.
+
+initialState:
+  services:
+    nginx: running
+    sshd: running
+  processes:
+    - name: nginx
+      pid: 1250
+      user: root
+      cpu: 0.2
+      mem: 0.4
+      state: Ss
+      port: 443
+    - name: nginx
+      pid: 1251
+      user: www-data
+      cpu: 0.3
+      mem: 0.3
+      state: Ssl
+      port: 80
+    - name: bash
+      pid: 789
+      user: root
+      cpu: 0
+      mem: 0.1
+      state: Ss
+  ports:
+    80: 1251
+    443: 1250
+  files:
+    /var/log/nginx/error.log: |
+      2026/06/01 00:00:01 [warn] SSL certificate verify failed: certificate has expired
+      2026/06/01 00:00:02 [warn] SSL certificate verify failed: certificate has expired
+    /etc/ssl/certs/server.crt: |
+      EXPIRED — Certificate expired on 2025-06-01
+      --replace with renewed certificate--
+    /etc/nginx/sites-enabled/default: |
+      server {
+          listen 443 ssl;
+          ssl_certificate /etc/ssl/certs/server.crt;
+          ssl_certificate_key /etc/ssl/private/server.key;
+          server_name devlab.local;
+      }
+    /var/log/syslog: |
+      Jun 15 06:00:01 devbox certbot[1234]: Certificate expired on 2025-06-01
+      Jun 15 06:00:01 devbox certbot[1234]: Attempting to renew certificate
+      Jun 15 06:00:02 devbox certbot[1234]: Failed to renew certificate
+  http:
+    localhost:
+      status: 200
+      body: "<html><body><h1>OK</h1></body></html>"
+    localhost:443:
+      status: 502
+      body: "<html><body><h1>502 SSL Error</h1></body></html>"
+
+checks:
+  - id: cert-renewed
+    label: "Sertifikat SSL diperbarui dengan cert baru"
+    type: file_content
+    params: { file: "/etc/ssl/certs/server.crt", contains: "BEGIN CERTIFICATE" }
+    score: 35
+  - id: key-file-exists
+    label: "Private key SSL tersedia"
+    type: file_content
+    params: { file: "/etc/ssl/private/server.key", contains: "BEGIN PRIVATE KEY" }
+    score: 30
+  - id: nginx-restarted-after-renew
+    label: "Nginx di-restart agar sertifikat baru berlaku"
+    type: http_status
+    params: { url: "localhost:443", expectedCode: 200 }
+    score: 35
+
+hints:
+  - "Cek log error nginx — mungkin ada petunjuk tentang SSL"
+  - "Lihat file sertifikat SSL di /etc/ssl/certs/ — cek tanggal kedaluwarsanya"
+  - "Sertifikat perlu diperbarui, lalu nginx di-restart agar perubahan berlaku"
+  - "Verifikasi akses HTTPS setelah restart"

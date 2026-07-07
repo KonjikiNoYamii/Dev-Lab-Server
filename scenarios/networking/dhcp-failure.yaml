@@ -1,0 +1,82 @@
+slug: networking-dhcp-failure
+track: networking
+title: "DHCP Server Gagal — Tidak Bisa Dapat IP"
+difficulty: beginner
+timeLimit: 600
+xpReward: 150
+description: |
+  Beberapa client di jaringan melaporkan tidak bisa mendapatkan
+  alamat IP via DHCP. Server DHCP tampaknya tidak merespon.
+  Diagnosa dan perbaiki layanan DHCP.
+
+initialState:
+  services:
+    isc-dhcp-server: failed
+    nginx: running
+    sshd: running
+  processes:
+    - name: dhcpd
+      pid: 0
+      state: dead
+    - name: nginx
+      pid: 1250
+      user: root
+      cpu: 0.1
+      mem: 0.3
+      state: Ss
+    - name: sshd
+      pid: 876
+      user: root
+      cpu: 0.1
+      mem: 0.2
+      state: Ss
+    - name: bash
+      pid: 789
+      user: root
+      cpu: 0
+      mem: 0.1
+      state: Ss
+  ports:
+    22: 876
+    80: 1250
+  files:
+    /var/log/syslog: |
+      Jun 15 09:00:01 devbox dhcpd: No subnet declaration for eth0 (192.168.1.0/24).
+      Jun 15 09:00:01 devbox dhcpd: ** Ignoring requests on eth0.  If this is not what you want,
+      Jun 15 09:00:01 devbox dhcpd: ** please write a subnet declaration in your DHCP configuration file.
+      Jun 15 09:00:01 devbox dhcpd: Not configured to listen on any interfaces!
+      Jun 15 09:00:01 devbox dhcpd: Exiting.
+    /etc/dhcp/dhcpd.conf: |
+      option domain-name "devlab.local";
+      option domain-name-servers 8.8.8.8, 1.1.1.1;
+      default-lease-time 600;
+      max-lease-time 7200;
+    /etc/default/isc-dhcp-server: |
+      INTERFACES=""
+  http:
+    localhost:
+      status: 200
+      body: "<html><body><h1>OK</h1></body></html>"
+
+checks:
+  - id: subnet-configured
+    label: "Subnet declaration ditambahkan di dhcpd.conf"
+    type: file_content
+    params: { file: "/etc/dhcp/dhcpd.conf", contains: "subnet 192.168.1.0" }
+    score: 35
+  - id: interface-configured
+    label: "Interface jaringan eth0 dikonfigurasi"
+    type: file_content
+    params: { file: "/etc/default/isc-dhcp-server", contains: "eth0" }
+    score: 35
+  - id: dhcp-running
+    label: "DHCP server berjalan"
+    type: service_active
+    params: { service: "isc-dhcp-server" }
+    score: 30
+
+hints:
+  - "Cek status DHCP server — apakah service-nya berjalan?"
+  - "Lihat log sistem untuk tahu kenapa DHCP server gagal start"
+  - "Periksa konfigurasi DHCP — apakah ada subnet yang dideklarasikan?"
+  - "Jangan lupa atur interface jaringan di file konfigurasi default DHCP"

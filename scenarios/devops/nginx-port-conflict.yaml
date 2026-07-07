@@ -1,0 +1,88 @@
+# Incident Scenario: Nginx Port Conflict
+# DevOps track — User must identify why nginx won't start and fix it
+
+slug: devops-nginx-port-conflict
+track: devops
+title: "Nginx Gagal Start — Port Conflict"
+difficulty: medium
+timeLimit: 600
+xpReward: 200
+description: |
+  Tim melaporkan website tidak bisa diakses. 
+  Ada proses lain yang menggunakan port 80, sehingga Nginx gagal start.
+  Cari penyebabnya dan pastikan Nginx berjalan normal.
+
+initialState:
+  services:
+    nginx: stopped
+    apache2: running
+  processes:
+    - name: apache2
+      pid: 523
+      user: root
+      cpu: 0.3
+      mem: 0.1
+      state: Ssl
+      port: 80
+    - name: nginx
+      pid: 0
+      state: dead
+  ports:
+    80: 523
+  files:
+    /var/log/nginx/error.log: |
+      2024/06/01 08:15:22 [emerg] bind() to 0.0.0.0:80 failed (98: Address already in use)
+      2024/06/01 08:15:22 [emerg] still could not bind()
+      2024/06/01 08:15:22 [emerg] bind() to 0.0.0.0:80 failed (98: Address already in use)
+      2024/06/01 08:15:22 [emerg] bind() to 0.0.0.0:80 failed (98: Address already in use)
+      2024/06/01 08:15:22 [emerg] still could not bind()
+    /etc/nginx/nginx.conf: |
+      events {
+          worker_connections 1024;
+      }
+      http {
+          server {
+              listen 80;
+              server_name localhost;
+              location / {
+                  root /var/www/html;
+                  index index.html;
+              }
+          }
+      }
+    /var/www/html/index.html: |
+      <html><body><h1>Welcome to DevLab!</h1></body></html>
+  http:
+    localhost:
+      status: 502
+      body: "<html><body><h1>502 Bad Gateway</h1></body></html>"
+
+checks:
+  - id: nginx-active
+    label: "Nginx berjalan aktif"
+    type: service_active
+    params: { service: "nginx" }
+    score: 30
+
+  - id: apache2-stopped
+    label: "Apache2 tidak lagi berjalan"
+    type: service_inactive
+    params: { service: "apache2" }
+    score: 20
+
+  - id: port-80-nginx
+    label: "Port 80 milik Nginx"
+    type: port_owner
+    params: { port: 80, expected: "nginx" }
+    score: 25
+
+  - id: http-200
+    label: "Website bisa diakses (HTTP 200)"
+    type: http_status
+    params: { url: "http://localhost", expectedCode: 200 }
+    score: 25
+
+hints:
+  - "Cek status nginx — apakah dia sedang berjalan atau gagal?"
+  - "Lihat log error nginx — biasanya ada petunjuk kenapa dia gagal start"
+  - "Cari tahu service atau proses lain yang menggunakan port 80 (netstat/ss/lsof bisa membantu)"

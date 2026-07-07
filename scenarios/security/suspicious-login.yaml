@@ -1,0 +1,122 @@
+slug: security-suspicious-login
+track: security
+title: "Brute Force SSH — Ribuan Login Gagal"
+difficulty: medium
+timeLimit: 600
+xpReward: 200
+description: |
+  Ada ribuan percobaan login SSH gagal dari berbagai IP
+  dalam 30 menit terakhir. Server masih berjalan normal
+  tapi perlu segera diamankan sebelum ada yang tembus.
+
+initialState:
+  services:
+    sshd: running
+    fail2ban: failed
+    nginx: running
+  processes:
+    - name: sshd
+      pid: 876
+      user: root
+      cpu: 8.3
+      mem: 0.5
+      state: Ss
+      port: 22
+    - name: sshd
+      pid: 2341
+      user: root
+      cpu: 0.5
+      mem: 0.1
+      state: S
+    - name: sshd
+      pid: 2342
+      user: root
+      cpu: 0.5
+      mem: 0.1
+      state: S
+    - name: sshd
+      pid: 2343
+      user: root
+      cpu: 0.5
+      mem: 0.1
+      state: S
+    - name: nginx
+      pid: 1250
+      user: root
+      cpu: 0.1
+      mem: 0.3
+      state: Ss
+      port: 80
+    - name: bash
+      pid: 789
+      user: root
+      cpu: 0
+      mem: 0.1
+      state: Ss
+  ports:
+    22: 876
+    80: 1250
+  files:
+    /var/log/auth.log: |
+      Jun 15 09:00:01 devbox sshd[2341]: Failed password for root from 10.0.0.1 port 54321 ssh2
+      Jun 15 09:00:02 devbox sshd[2342]: Failed password for root from 10.0.0.1 port 54322 ssh2
+      Jun 15 09:00:03 devbox sshd[2343]: Failed password for invalid user admin from 10.0.0.2 port 54323 ssh2
+      (25.000+ failed attempts in last 5 minutes)
+    /etc/fail2ban/jail.conf: |
+      [DEFAULT]
+      ignoreip = 127.0.0.1
+      bantime = 600
+      maxretry = 5
+      findtime = 600
+
+      [sshd]
+      enabled = true
+      port = ssh
+      filter = sshd
+      logpath = /var/log/auth.log
+    /etc/ssh/sshd_config: |
+      Port 22
+      PermitRootLogin yes
+      PasswordAuthentication yes
+      AllowUsers developer
+      MaxAuthTries 6
+    /etc/hosts.deny: |
+      ALL: ALL
+    /etc/passwd: |
+      root:x:0:0:root:/root:/bin/bash
+      daemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin
+      admin:x:1001:1001::/home/admin:/bin/bash
+      developer:x:1002:1002::/home/developer:/bin/bash
+  http:
+    localhost:
+      status: 200
+      body: "<html><body><h1>OK</h1></body></html>"
+
+checks:
+  - id: root-login-disabled
+    label: "Login root via SSH dinonaktifkan"
+    type: file_content
+    params: { file: "/etc/ssh/sshd_config", contains: "PermitRootLogin no" }
+    score: 25
+  - id: password-auth-disabled
+    label: "Password authentication dinonaktifkan"
+    type: file_content
+    params: { file: "/etc/ssh/sshd_config", contains: "PasswordAuthentication no" }
+    score: 25
+  - id: fail2ban-running
+    label: "Fail2ban berjalan dengan benar"
+    type: service_active
+    params: { service: "fail2ban" }
+    score: 25
+  - id: suspicious-user-locked
+    label: "User mencurigakan dinonaktifkan"
+    type: file_content
+    params: { file: "/etc/passwd", contains: "admin:/sbin/nologin" }
+    score: 25
+
+hints:
+  - "Cek log autentikasi — berapa banyak percobaan login gagal?"
+  - "Periksa konfigurasi SSH — apakah root bisa login langsung?"
+  - "Cek daftar user di /etc/passwd — apakah ada akun mencurigakan?"
+  - "Aktifkan fail2ban — itu bisa membantu memblokir IP penyerang"
+  - "Nonaktifkan login root dan password authentication, kunci akun mencurigakan"

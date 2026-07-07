@@ -1,0 +1,115 @@
+slug: devops-db-corruption
+track: devops
+title: "Database Corrupt + Anomali Data — Investigasi Hybrid"
+difficulty: hard
+timeLimit: 900
+xpReward: 350
+description: |
+  Aplikasi e-commerce mengeluh error: "Data order tidak konsisten".
+  Beberapa order stuck di status 'pending' sejak 3 hari lalu
+  tapi stok produk sudah berkurang. Ada indikasi data corruption
+  dan anomali transaksi.
+
+  Gunakan kombinasi: system commands, SQL query, dan Python
+  untuk menginvestigasi dan memperbaiki masalah.
+
+initialState:
+  services:
+    api-gateway: failed
+    payment: failed
+    nginx: running
+    sshd: running
+  processes:
+    - name: nginx
+      pid: 1250
+      user: root
+      cpu: 0.1
+      mem: 0.3
+      state: Ss
+    - name: bash
+      pid: 789
+      user: root
+      cpu: 0
+      mem: 0.1
+      state: Ss
+    - name: python3
+      pid: 0
+      state: dead
+  ports:
+    80: 1250
+  files:
+    /var/log/api-gateway/error.log: |
+      2026-06-15 08:00:00 [INFO] Server started
+      2026-06-15 08:00:01 [INFO] Connected to database
+      2026-06-15 08:15:00 [WARN] Connection pool at 80%
+      2026-06-15 08:20:00 [ERROR] DB connection timeout
+      2026-06-15 08:20:05 [ERROR] Failed to query orders table
+      2026-06-15 08:21:00 [INFO] Service restarting...
+      2026-06-15 08:21:30 [ERROR] Segmentation fault - payment service crashed
+    /var/log/payment/trace.log: |
+      Order#1001: validation OK
+      Order#1001: payment processed -> Rp 31.998.000
+      Order#1002: validation OK
+      Order#1002: payment processed -> Rp 44.995.000
+      Order#1003: validation FAILED - inconsistent stock
+      Order#1003: rollback initiated
+      [CRASH] signal SIGSEGV at memory address 0x7f4c3d200
+    /var/log/nginx/error.log: |
+      2026/06/15 08:21:31 [error] connect() failed (111: Connection refused) while connecting to upstream
+    /var/log/system_monitor.log: |
+      08:00 — CPU: 12% | MEM: 45% | DISK: 62%
+      08:15 — CPU: 18% | MEM: 52% | DISK: 62%
+      08:20 — CPU: 45% | MEM: 68% | DISK: 62%
+      08:21 — CPU: 72% | MEM: 85% | DISK: 62%
+    /home/analyst/parse_logs.py: |
+      # Script untuk parsing log error
+      # Usage: python3 /home/analyst/parse_logs.py <file>
+      import sys
+      if len(sys.argv) < 2:
+        print("Usage: parse_logs.py <file>")
+        sys.exit(1)
+      with open(sys.argv[1]) as f:
+        errors = [l for l in f if 'ERROR' in l]
+        print(f"Found {len(errors)} errors:")
+        for e in errors:
+          print(f"  {e.strip()}")
+  http:
+    localhost:
+      status: 502
+      body: "<html><body><h1>502 Bad Gateway — Service Unavailable</h1><p>Database connection failed</p></body></html>"
+
+checks:
+  - id: api-service-running
+    label: "API Gateway service berjalan"
+    type: service_active
+    params: { service: "api-gateway" }
+    score: 20
+  - id: payment-service-running
+    label: "Payment service berjalan"
+    type: service_active
+    params: { service: "payment" }
+    score: 20
+  - id: http-200
+    label: "Aplikasi bisa diakses (HTTP 200)"
+    type: http_status
+    params: { url: "http://localhost", expectedCode: 200 }
+    score: 20
+  - id: logs-parsed
+    label: "Gunakan Python untuk parsing log dan identifikasi error pattern"
+    type: command_history
+    params: { contains: "python3" }
+    score: 20
+  - id: db-queried
+    label: "Query database untuk investigasi data corruption"
+    type: command_history
+    params: { contains: "sqlite3" }
+    score: 20
+
+hints:
+  - "Cek status service: systemctl status api-gateway dan systemctl status payment"
+  - "Lihat log error di /var/log/api-gateway/error.log — apa yang menyebabkan crash?"
+  - "Gunakan sqlite3 untuk melihat isi database. Coba SELECT * FROM orders WHERE status='pending';"
+  - "Setelah tahu data anomali, UPDATE status order yang stuck. Perbaiki juga stok produk."
+  - "Restart service: systemctl restart api-gateway dan systemctl restart payment"
+  - "Cek juga log system di /var/log/system_monitor.log — apa pola resource yang mencurigakan?"
+  - "Gunakan Python untuk parsing log error: python3 /home/analyst/parse_logs.py /var/log/api-gateway/error.log"
