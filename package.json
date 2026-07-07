@@ -9,7 +9,10 @@
     "seed:marketplace": "tsx prisma/seed/seed-marketplace.ts",
     "seed:community": "tsx prisma/seed/seed-community.ts",
     "loadtest": "tsx scripts/load-test.ts",
-    "simulate": "tsx scripts/activity-simulator.ts"
+    "simulate": "tsx scripts/activity-simulator.ts",
+    "test:incidents": "tsx scripts/test-incidents.ts",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "prisma": {
     "seed": "tsx prisma/seed/index.ts"
@@ -19,22 +22,32 @@
     "@types/pdfkit": "^0.17.6",
     "bcryptjs": "^3.0.3",
     "cookie-parser": "^1.4.7",
+    "cors": "^2.8.6",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
+    "js-yaml": "^5.2.1",
     "jsonwebtoken": "^9.0.3",
     "nodemailer": "^9.0.1",
     "pdfkit": "^0.19.1",
     "prisma": "^6.19.3",
-    "socket.io": "^4.8.3"
+    "sanitize-html": "^2.17.5",
+    "socket.io": "^4.8.3",
+    "sql.js": "^1.14.1",
+    "uuid": "^14.0.1"
   },
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",
     "@types/cookie-parser": "^1.4.10",
     "@types/express": "^5.0.6",
+    "@types/js-yaml": "^4.0.9",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^20",
     "@types/nodemailer": "^8.0.1",
+    "@types/supertest": "^7.2.0",
+    "@types/uuid": "^10.0.0",
+    "supertest": "^7.2.2",
     "tsx": "^4.22.4",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^4.1.9"
   }
 }
