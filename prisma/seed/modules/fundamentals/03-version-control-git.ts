@@ -1,0 +1,76 @@
+import { S, lesson, lab, quiz, quizSet, lessonLab } from "../../helpers"
+
+const scenarios: S[] = [
+  lesson("Kenapa Butuh Version Control?", "Memahami masalah nyata yang diselesaikan oleh Git — sebelum belajar perintahnya", [
+    { type: "subtitle", content: "1. Masalah: File Berantakan" },
+    { type: "text", content: "Pernah lihat folder berisi file seperti ini? <code>tugas_final.docx</code>, <code>tugas_final_v2.docx</code>, <code>tugas_final_FIX.docx</code>, <code>tugas_final_FINAL_v3.docx</code>.<br><br>Inilah MASALAH NYATA yang dipecahkan oleh <b>Version Control System (VCS)</b>. Git adalah VCS paling populer dan hampir wajib dikuasai developer." },
+    { type: "table", content: { headers: ["Masalah", "Akibat", "Solusi Git"], rows: [
+      ["File versi menumpuk", "Bingung mana yang terbaru", "Git otomatis catat setiap versi"],
+      ["Butuh balik ke versi lama", "Harus cari file lawas", "git checkout cukup 1 perintah"],
+      ["Collaboration", "Kirim file via email/USB", "Git merge otomatis"],
+      ["Code conflict", "Timpa perubahan orang lain", "Git deteksi & bantu resolve konflik"],
+      ["Backup", "Takut hard disk rusak", "GitHub = backup online"],
+    ]}},
+    { type: "subtitle", content: "2. Git vs GitHub" },
+    { type: "text", content: "<b>Git</b> = alat version control yang jalan di komputer lokal.<br><b>GitHub</b> = layanan cloud untuk menyimpan repo Git (ada juga GitLab, Bitbucket).<br><br>Git lokal bisa jalan tanpa internet. GitHub dipakai untuk kolaborasi dan backup." },
+    { type: "subtitle", content: "3. Konsep Dasar Git" },
+    { type: "text", content: "Git bekerja seperti mesin waktu untuk file kamu. Ada tiga area utama:" },
+    { type: "code", content: "# Tiga Area Kerja Git:\n#\n# 1. Working Directory\n#    Folder tempat kamu edit file\n#    ↓ git add\n# 2. Staging Area\n#    File yang siap disimpan (seperti keranjang belanja)\n#    ↓ git commit\n# 3. Repository\n#    Semua versi yang sudah tersimpan (snapshot permanen)\n\n# Alur dasarnya:\n# Edit file → git add → git commit → (ulang)" },
+  ], 1, 75, "beginner"),
+  lesson("Git Dasar: init, add, commit", "Praktik membuat repository, staging, dan menyimpan versi pertama", [
+    { type: "subtitle", content: "1. Inisialisasi Repository (git init)" },
+    { type: "text", content: "<b>git init</b> membuat folder <code>.git</code> di dalam proyek. Folder ini berisi database versi — git akan mulai 'mengawasi' perubahan di folder tersebut." },
+    { type: "code", content: "# Buat folder proyek\nmkdir ~/proyek-pertama\ncd ~/proyek-pertama\n\n# Inisialisasi git\ngit init\n# Output: Initialized empty Git repository in /root/proyek-pertama/.git/\n\n# Cek folder .git (tersembunyi)\nls -la .git/" },
+    { type: "subtitle", content: "2. Cek Status (git status)" },
+    { type: "text", content: "<b>git status</b> adalah perintah paling sering dipakai. Menampilkan: file apa yang berubah, file mana yang sudah di-stage, dan cabang aktif." },
+    { type: "code", content: "git status\n# Output:\n# On branch master\n# No commits yet\n# nothing to commit (create/copy files...)" },
+    { type: "subtitle", content: "3. Stage & Commit" },
+    { type: "code", content: "# Buat file baru\necho '# Proyek Pertama' > README.md\n\n# Cek status — README.md muncul sebagai 'untracked'\ngit status\n\n# Stage file (masukkan ke staging area)\ngit add README.md\n\n# Stage semua file sekaligus\ngit add .\n\n# Commit (simpan snapshot permanen)\ngit commit -m \"feat: init proyek dengan README\"\n\n# Cek log\ngit log\n# Output:\n# commit abc123...\n# Author: root ...\n# feat: init proyek dengan README" },
+    { type: "tip", content: "Pesan commit yang baik: awali dengan kategori (feat/fix/docs/chore), lalu deskripsi singkat. Contoh: 'feat: tambah fitur login', 'fix: perbaiki bug hitung diskon'." },
+  ], 2, 100, "beginner"),
+  lesson("Branching & Merging", "Bekerja dengan cabang paralel tanpa mengganggu kode utama", [
+    { type: "subtitle", content: "1. Konsep Branch" },
+    { type: "text", content: "Branch/cabang memungkinkan kamu bekerja pada versi paralel tanpa mengganggu kode utama (<b>main/master</b>).<br><br>Analogi: bayangkan kamu sedang nulis buku. Cabang adalah <b>draf alternatif</b> — kamu bisa nulis bab yang berbeda di draf terpisah, lalu kalau sudah yakin, gabungkan ke naskah utama." },
+    { type: "code", content: "# Main branch (default: master/main)\n#    ├── commit A ── commit B ── commit C ← (produksi stabil)\n#    │\n#    └── feature-login branch\n#         └── commit D ── commit E ← (fitur baru, aman)\n#\n# Nanti fitur_login digabung ke main:\n#    ├── A ── B ── C ── D ── E ← (setelah merge)" },
+    { type: "subtitle", content: "2. Bikin & Pindah Branch" },
+    { type: "code", content: "# Lihat daftar branch\n# (*) = branch aktif\ngit branch\n\n# Buat branch baru\ngit branch fitur-login\n\n# Pindah ke branch itu\ngit checkout fitur-login\n\n# Atau: buat + pindah langsung\ngit checkout -b fitur-login" },
+    { type: "subtitle", content: "3. Merge" },
+    { type: "code", content: "# Setelah selesai di branch fitur-login:\ngit checkout main          # Kembali ke main\ngit merge fitur-login      # Gabung perubahan\n\n# Kalau tidak ada konflik: merge otomatis sukses\n# Kalau ada konflik: Git akan minta kamu resolve manual" },
+    { type: "subtitle", content: "4. Konflik (Conflict)" },
+    { type: "text", content: "Konflik terjadi ketika dua branch mengubah <b>baris yang sama</b> di file yang sama. Git tidak tahu mana yang benar — kamu harus putuskan manual." },
+    { type: "code", content: "# Saat konflik, file akan terlihat seperti:\n# <<<<<<< HEAD\n#   Kode dari branch main\n# =======\n#   Kode dari branch fitur\n# >>>>>>> fitur\n\n# Kamu edit file, hapus marker <<< === >>>, \n# simpan versi yang benar, lalu:\ngit add file-yang-konflik\ngit commit -m \"resolve: konflik merge fitur-login\"" },
+  ], 3, 100, "intermediate"),
+  lesson("Push ke GitHub & Kolaborasi", "Menghubungkan repo lokal ke GitHub dan push commit pertama", [
+    { type: "subtitle", content: "1. Setup Remote" },
+    { type: "text", content: "Remote adalah URL yang menghubungkan repo lokal kamu ke server (GitHub)." },
+    { type: "code", content: "# Tambah remote origin\n# URL didapat dari tombol 'Code' di repo GitHub\ngit remote add origin https://github.com/username/proyek.git\n\n# Verifikasi\ngit remote -v\n# Output:\n# origin  https://github.com/.../proyek.git (fetch)\n# origin  https://github.com/.../proyek.git (push)" },
+    { type: "subtitle", content: "2. Push ke GitHub" },
+    { type: "text", content: "Push mengirim commit dari lokal ke server." },
+    { type: "code", content: "# Push pertama (set upstream branch)\ngit push -u origin main\n\n# Setelah itu, cukup:\ngit push\n\n# Tarik perubahan dari server (kalau ada kolaborator):\ngit pull" },
+    { type: "subtitle", content: "3. Clone & Fork" },
+    { type: "text", content: "<b>Clone</b> = salin repo orang lain ke lokal.<br><b>Fork</b> = salin repo orang lain ke akun GitHub kamu (untuk pull request)." },
+    { type: "code", content: "# Clone repo\ngit clone https://github.com/org/repo.git\n\n# Fork (klik tombol Fork di GitHub) lalu clone hasil fork:\ngit clone https://github.com/username/repo.git" },
+    { type: "tip", content: "Kalau pakai SSH (disarankan), URL-nya berbeda: <code>git@github.com:username/repo.git</code>. SSH lebih aman karena pakai key pair, bukan password." },
+  ], 4, 100, "beginner"),
+  lab("Praktek: Git Workflow Lengkap", "Praktik dari init, commit, branch, merge sampai push", [
+    { id: "s1", instruction: "Buat folder ~/latihan-git dan inisialisasi Git di dalamnya", why: "git init adalah perintah pertama yang dijalankan untuk memulai version control di proyek manapun.", hint: "mkdir -p ~/latihan-git && cd ~/latihan-git && git init", expectedOutput: "Initialized empty Git repository in /root/latihan-git/.git/", explanation: "mkdir buat folder, git init membuat repo kosong di folder tersebut.", validation: [{ type: "dir_exists", path: "/root/latihan-git/.git" }] },
+    { id: "s2", instruction: "Buat file README.md dengan isi '# Latihan Git', lalu stage dan commit", why: "Commit pertama menandai awal riwayat proyek. Semua perubahan selanjutnya akan tercatat.", hint: "echo '# Latihan Git' > README.md && git add . && git commit -m 'feat: init project'", expectedOutput: "1 file changed, 1 insertion(+)", explanation: "echo membuat file, git add memasukkan ke staging, git commit menyimpan snapshot permanen.", validation: [{ type: "file_contains", path: "/root/latihan-git/README.md", contains: "Latihan Git" }] },
+    { id: "s3", instruction: "Buat branch fitur-login, pindah ke branch itu, dan buat file login.py", why: "Branch memungkinkan kamu mengerjakan fitur tanpa mengganggu kode utama.", hint: "git checkout -b fitur-login && touch login.py && git add . && git commit -m 'feat: tambah login'", expectedOutput: "1 file changed, 0 insertions(+), 0 deletions(-)", explanation: "git checkout -b membuat branch baru dan langsung pindah. touch membuat file kosong.", validation: [{ type: "file_exists", path: "/root/latihan-git/login.py" }] },
+    { id: "s4", instruction: "Kembali ke branch main dan merge branch fitur-login", why: "Merge menggabungkan perubahan dari branch fitur ke kode utama.", hint: "git checkout main && git merge fitur-login", expectedOutput: "Updating ... Fast-forward", explanation: "Fast-forward merge terjadi karena tidak ada perubahan di main sejak branch dibuat.", validation: [{ type: "command_history", command: "git merge" }] },
+    { id: "s5", instruction: "Cek riwayat commit dengan git log", why: "git log menunjukkan seluruh riwayat perubahan — siapa, kapan, dan apa yang berubah.", hint: "git log --oneline", expectedOutput: "2 commit (ditampilkan dalam format oneline)", explanation: "--oneline memadatkan setiap commit jadi 1 baris: hash + pesan commit.", validation: [{ type: "command_history", command: "git log" }] },
+  ], 5, 200, "intermediate"),
+  quizSet("Kuis: Version Control dengan Git", "Uji pemahaman Git dan version control", [
+    { question: "Perintah Git untuk menyimpan perubahan secara permanen?", options: ["git commit", "git add", "git push", "git save"], correctIndex: 0, explanation: "git add memasukkan ke staging area, git commit menyimpan snapshot permanen ke repository." },
+    { question: "Apa fungsi git branch?", options: ["Membuat cabang pengembangan paralel", "Menghapus file", "Menyimpan perubahan", "Melihat status"], correctIndex: 0, explanation: "Branch memungkinkan kamu mengerjakan fitur atau perbaikan secara terisolasi dari kode utama." },
+    { question: "Apa yang terjadi saat konflik merge?", options: ["Git menandai file yang bermasalah dan meminta resolve manual", "Git otomatis memilih versi terbaru", "Git menghapus kedua versi", "Git membatalkan merge"], correctIndex: 0, explanation: "Konflik terjadi ketika dua branch mengubah baris yang sama. Git menandai area konflik dengan marker <<< === >>> dan kamu harus memutuskan versi yang benar." },
+    { question: "Perintah untuk mengirim commit ke GitHub?", options: ["git push", "git pull", "git send", "git upload"], correctIndex: 0, explanation: "git push mengirim commit dari repo lokal ke remote server (GitHub)." },
+  ], 6, 150, "beginner"),
+]
+
+export default {
+  title: "Version Control dengan Git",
+  desc: "Git dari nol: init, add, commit, branch, merge, remote, push, dan kolaborasi dengan GitHub",
+  order: 3,
+  xpReward: 150,
+  scenarios,
+}

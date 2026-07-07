@@ -9,7 +9,7 @@ export interface LabStep {
   hint: string
   expectedOutput: string
   explanation: string
-  validation: { type: "file_exists" | "file_contains" | "command_history"; path?: string; contains?: string; command?: string }[]
+  validation: { type: "file_exists" | "file_contains" | "dir_exists" | "command_history" | "command_exact" | "output_contains" | "docker_image" | "docker_container" | "docker_container_running" | "iptables_rule" | "custom"; path?: string; contains?: string; command?: string }[]
 }
 
 export function lesson(title: string, desc: string, sections: any[], order: number, xp = 100, difficulty = "beginner") {

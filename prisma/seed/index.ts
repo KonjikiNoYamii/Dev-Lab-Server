@@ -2,6 +2,17 @@ import { prisma, createModule } from "./helpers"
 import type { ModuleDef } from "./helpers"
 
 import fundamentals_01_cli_terminal from "./modules/fundamentals/01-cli-terminal.ts"
+import fundamentals_02_computational_thinking from "./modules/fundamentals/02-computational-thinking.ts"
+import fundamentals_03_version_control_git from "./modules/fundamentals/03-version-control-git.ts"
+import fundamentals_04_variables_data_types from "./modules/fundamentals/04-variables-data-types.ts"
+import fundamentals_05_control_flow from "./modules/fundamentals/05-control-flow.ts"
+import fundamentals_06_functions_modularization from "./modules/fundamentals/06-functions-modularization.ts"
+import fundamentals_07_data_structures from "./modules/fundamentals/07-data-structures.ts"
+import fundamentals_08_debugging_error_handling from "./modules/fundamentals/08-debugging-error-handling.ts"
+import fundamentals_09_sql_database from "./modules/fundamentals/09-sql-database.ts"
+import fundamentals_10_oop_basics from "./modules/fundamentals/10-oop-basics.ts"
+import fundamentals_11_file_io_external_data from "./modules/fundamentals/11-file-io-external-data.ts"
+import fundamentals_12_clean_code_testing_project from "./modules/fundamentals/12-clean-code-testing-project.ts"
 import devops_01_pengenalan_devops from "./modules/devops/01-pengenalan-devops.ts"
 import devops_02_linux_fundamentals from "./modules/devops/02-linux-fundamentals.ts"
 import devops_03_git_collaboration from "./modules/devops/03-git-collaboration.ts"
@@ -57,7 +68,7 @@ async function main() {
     })
   }
 
-  const fundamentals = await upsertTrack("fundamentals", "Fundamentals", "Terminal, CLI, dan dasar-dasar sistem komputer — dari nol", "terminal", 1)
+  const fundamentals = await upsertTrack("fundamentals", "Fondasi Pemrograman", "Terminal, CLI, Python, algoritma, struktur data, OOP, database, dan proyek akhir — dari nol sampai siap memilih spesialisasi", "terminal", 1)
   const devops = await upsertTrack("devops", "DevOps", "Container, CI/CD, Monitoring, IaC, dan otomatisasi infrastruktur modern", "devops", 2)
   const networking = await upsertTrack("networking", "Networking", "TCP/IP, subnetting, routing, firewall, dan troubleshooting jaringan", "networking", 3)
   const security = await upsertTrack("security", "Security", "Web security, cryptography, penetration testing, dan DevSecOps", "security", 4)
@@ -65,6 +76,17 @@ async function main() {
   const trackModules: Record<string, ModuleDef[]> = {
     fundamentals: [
       fundamentals_01_cli_terminal,
+      fundamentals_02_computational_thinking,
+      fundamentals_03_version_control_git,
+      fundamentals_04_variables_data_types,
+      fundamentals_05_control_flow,
+      fundamentals_06_functions_modularization,
+      fundamentals_07_data_structures,
+      fundamentals_08_debugging_error_handling,
+      fundamentals_09_sql_database,
+      fundamentals_10_oop_basics,
+      fundamentals_11_file_io_external_data,
+      fundamentals_12_clean_code_testing_project,
     ],
     devops: [
       devops_01_pengenalan_devops,
