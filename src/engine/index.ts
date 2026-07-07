@@ -6,16 +6,18 @@ import { networkExec } from "./network.js"
 import { iptablesExec } from "./iptables.js"
 import { systemExec } from "./system.js"
 import { gitExec } from "./git.js"
+import { dbExec, mysqlExec, initDatabase } from "./database.js"
 import { pathResolve } from "./utils.js"
 
 export function defaultState(): LabState {
-  return {
+  const state: LabState = {
     cwd: "/root",
     prompt: "root@devlab:~$",
     hostname: "devlab",
     files: {
       "/": { type: "dir", children: ["root", "etc", "var", "tmp", "home", "usr", "bin", "sbin", "lib", "opt", "mnt", "proc", "sys", "dev", "run"], permissions: "drwxr-xr-x" },
-      "/root": { type: "dir", children: [], permissions: "drwx------" },
+      "/root": { type: "dir", children: [".bashrc"], permissions: "drwx------" },
+      "/root/.bashrc": { type: "file", content: "# ~/.bashrc: executed by bash(1) for non-login shells.\n# Note: This is a simulation environment.\nalias ll='ls -la'\nalias la='ls -A'\nalias l='ls -CF'\nexport PS1='\\u@\\h:\\w\\$ '\n", permissions: "-rw-r--r--" },
       "/etc": { type: "dir", children: ["hostname", "resolv.conf", "passwd", "hosts"], permissions: "drwxr-xr-x" },
       "/etc/hostname": { type: "file", content: "devlab\n", permissions: "-rw-r--r--" },
       "/etc/resolv.conf": { type: "file", content: "nameserver 8.8.8.8\nnameserver 1.1.1.1\n", permissions: "-rw-r--r--" },
@@ -70,6 +72,46 @@ export function defaultState(): LabState {
     },
     commandHistory: [],
   }
+
+  // Source ~/.bashrc on startup
+  const bashrc = state.files["/root/.bashrc"]
+  if (bashrc && bashrc.content) {
+    for (const line of bashrc.content.split("\n")) {
+      const trimmed = line.trim()
+      if (!trimmed || trimmed.startsWith("#")) continue
+      if (trimmed.startsWith("export ")) {
+        const exportArg = trimmed.slice(7).trim()
+        const eqIdx = exportArg.indexOf("=")
+        if (eqIdx > 0) {
+          const name = exportArg.slice(0, eqIdx)
+          let value = exportArg.slice(eqIdx + 1)
+          if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+            value = value.slice(1, -1)
+          }
+          state.environment[name] = value
+        }
+      } else if (trimmed.startsWith("alias ")) {
+        const aliasArg = trimmed.slice(6).trim()
+        const eqIdx = aliasArg.indexOf("=")
+        if (eqIdx > 0) {
+          const name = aliasArg.slice(0, eqIdx)
+          let value = aliasArg.slice(eqIdx + 1)
+          if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+            value = value.slice(1, -1)
+          }
+          state.environment[`ALIAS_${name}`] = value
+        }
+      }
+    }
+  }
+
+  return state
+}
+
+export async function defaultStateAsync(): Promise<LabState> {
+  const state = defaultState()
+  state.database = { buffer: await initDatabase() }
+  return state
 }
 
 type ChainOp = "&&" | "||" | ";" | null
@@ -162,6 +204,10 @@ function expandArgs(args: string[], env: Record<string, string>, _state?: LabSta
     let processed = arg
     if (_state) {
       processed = processed.replace(/\$\(([^)]+)\)/g, (_, inner) => {
+        const result = executeCommand(inner.trim(), _state)
+        return result.output.trim()
+      })
+      processed = processed.replace(/`([^`]+)`/g, (_, inner) => {
         const result = executeCommand(inner.trim(), _state)
         return result.output.trim()
       })
@@ -533,15 +579,18 @@ function handleRedirectResult(result: CommandResult, mode: ">" | ">>" | null, ta
 }
 
 function executeSimple(cmd: string, restArgs: string[], state: LabState): CommandResult {
-  const fsCommands = ["ls", "cd", "pwd", "cat", "mkdir", "touch", "echo", "rm", "cp", "mv", "chmod", "find", "head", "tail", "grep", "wc", "sort", "which", "sha256sum", "strings", "file"]
+  const fsCommands = ["ls", "cd", "pwd", "cat", "mkdir", "touch", "echo", "rm", "cp", "mv", "chmod", "find", "head", "tail", "grep", "wc", "sort", "which", "sha256sum", "strings", "file", "rmdir", "chown", "chgrp", "stat", "ln", "uniq"]
   const networkCommands = ["ping", "ping6", "curl", "nslookup", "dig", "traceroute", "tracert", "host", "wget", "ip", "ifconfig", "ss", "netstat", "arp"]
   const iptablesCommands = ["iptables", "ip6tables"]
   const gitCommands = ["git"]
-  const systemCommands = ["ps", "top", "whoami", "id", "env", "df", "du", "free", "uname", "clear", "exit", "history", "uptime", "who", "w", "date", "cal", "sleep", "sudo", "apt", "apt-get", "systemctl", "journalctl", "nano", "vim", "vi", "shutdown", "man", "hostname", "printenv", "export", "alias", "pgrep", "dmesg", "sysctl", "awk", "cut", "source"]
+  const systemCommands = ["ps", "top", "whoami", "id", "env", "df", "du", "free", "uname", "clear", "exit", "history", "uptime", "who", "w", "date", "cal", "sleep", "sudo", "apt", "apt-get", "systemctl", "journalctl", "nano", "vim", "vi", "shutdown", "man", "hostname", "printenv", "export", "alias", "pgrep", "dmesg", "sysctl", "awk", "cut", "source", "quit", "set", "unset", "unalias", "umask", "killall", "help", "ssh", "telnet", "watch", "more", "less", "pip", "npm", "python3", "python"]
 
   if (cmd === "docker") return dockerExec(restArgs, state)
   if (cmd === "docker-compose") return composeExec(restArgs, state)
   if (cmd === "docker" && restArgs[0] === "compose") return composeExec(restArgs.slice(1), state)
+
+  if (cmd === "sqlite3") return dbExec(restArgs, state)
+  if (cmd === "mysql") return mysqlExec(restArgs, state)
 
   if (fsCommands.includes(cmd)) return fsSimulator([cmd, ...restArgs], state) as CommandResult
   if (networkCommands.includes(cmd)) return networkExec([cmd, ...restArgs], state) as CommandResult
@@ -675,10 +724,47 @@ function pipeFilter(cmdArgs: string[], data: string, state?: LabState): string {
     return lines.filter((v, i, a) => a.indexOf(v) === i).join("\n")
   }
 
+  if (cmd === "tr") {
+    const set1 = rest[0] || ""
+    const set2 = rest[1] || ""
+    const deleteMode = rest.includes("-d")
+    const squeezeMode = rest.includes("-s")
+
+    if (deleteMode) {
+      const charsToDelete = set1.replace(/[-^\\]/g, "\\$&").replace(/]/g, "\\]")
+      const re = new RegExp("[" + charsToDelete + "]", "g")
+      return data.replace(re, "")
+    }
+
+    if (!set2) return data
+
+    // Simple character translation
+    let result = ""
+    for (const ch of data) {
+      const idx = set1.indexOf(ch)
+      if (idx >= 0 && idx < set2.length) {
+        result += set2[idx]
+      } else {
+        result += ch
+      }
+    }
+
+    if (squeezeMode) {
+      result = result.replace(/(.)\1+/g, "$1")
+    }
+
+    return result
+  }
+
   if (cmd === "tee") {
     const file = rest[0]
+    const append = rest.includes("-a")
     if (file && state) {
-      // state is available in pipeFilter for tee to write
+      const fullPath = file.startsWith("/") ? file : state.cwd + "/" + file
+      const existing = state.files[fullPath]
+      const prevContent = (existing && existing.content) || ""
+      const newContent = append ? prevContent + data : data
+      state.files[fullPath] = { type: "file", content: newContent, permissions: "-rw-r--r--" }
     }
     return data
   }
@@ -689,6 +775,31 @@ function pipeFilter(cmdArgs: string[], data: string, state?: LabState): string {
 
   if (cmd === "cut") {
     return cutFilter(rest, data)
+  }
+
+  if (cmd === "xargs") {
+    const xargsCmd = rest[0]
+    const xargsRest = rest.slice(1)
+    if (!xargsCmd || !state) return data
+    const items = data.split(/\s+/).filter(w => w.length > 0)
+    const results: string[] = []
+    for (const item of items) {
+      const result = executeSimple(xargsCmd, [...xargsRest, item], state)
+      results.push(result.output)
+    }
+    return results.join("\n")
+  }
+
+  if (cmd === "sed") {
+    return sedFilter(rest, data)
+  }
+
+  if (cmd === "diff") {
+    return diffFilter(rest, data, state)
+  }
+
+  if (cmd === "jq") {
+    return jqFilter(rest, data)
   }
 
   return data
@@ -746,6 +857,147 @@ function cutFilter(args: string[], data: string): string {
     const start = parseInt(range[0]) - 1
     const end = range[1] ? parseInt(range[1]) : start + 1
     return data.split("\n").map(line => line.slice(start, end)).join("\n")
+  }
+
+  return data
+}
+
+function sedFilter(args: string[], data: string): string {
+  if (args.length === 0) return data
+
+  // Parse expression like 's/old/new/g' or 's|old|new|'
+  const expr = args.find(a => a.startsWith("s") || a.startsWith("/"))
+  if (!expr) return data
+
+  // Extract delimiter (first char after 's')
+  const delim = expr[1]
+  if (!delim || delim === " ") return data
+
+  // Split on the delimiter, handling escaped delimiters
+  const parts: string[] = []
+  let current = ""
+  let escaping = false
+  for (let i = 2; i < expr.length; i++) {
+    const ch = expr[i]
+    if (escaping) {
+      current += ch
+      escaping = false
+    } else if (ch === "\\") {
+      current += ch
+      escaping = true
+    } else if (ch === delim) {
+      parts.push(current)
+      current = ""
+    } else {
+      current += ch
+    }
+  }
+  // Remaining text (flags like g, i)
+  const remaining = current
+
+  if (parts.length < 2) return data
+
+  const pattern = parts[0]
+  const replacement = parts[1]
+  const flags = remaining || ""
+  const global = flags.includes("g")
+  const ignoreCase = flags.includes("i")
+
+  const lines = data.split("\n")
+  const re = new RegExp(pattern, ignoreCase ? "gi" : "g")
+
+  return lines.map(line => line.replace(re, replacement)).join("\n")
+}
+
+function diffFilter(args: string[], data: string, state?: LabState): string {
+  // diff expects two files; the first can come from stdin (data) or be named
+  const nonFlagArgs = args.filter(a => !a.startsWith("-"))
+  if (nonFlagArgs.length < 1 || !state) return data
+
+  const filePath = nonFlagArgs[0]
+  const fullPath = filePath.startsWith("/") ? filePath : state.cwd + "/" + filePath
+  const entry = state.files[fullPath]
+
+  if (!entry || entry.type !== "file") {
+    return `diff: ${filePath}: No such file or directory`
+  }
+
+  const fileContent = entry.content || ""
+  const fileLines = fileContent.split("\n")
+  const dataLines = data.split("\n")
+
+  // Simple line-by-line diff
+  const result: string[] = []
+  const maxLines = Math.max(fileLines.length, dataLines.length)
+  let diffFound = false
+
+  for (let i = 0; i < maxLines; i++) {
+    if (fileLines[i] !== dataLines[i]) {
+      if (!diffFound) {
+        result.push(`--- ${filePath}`)
+        result.push(`+++ stdin`)
+        diffFound = true
+      }
+      if (i < fileLines.length && i < dataLines.length) {
+        result.push(`-${fileLines[i]}`)
+        result.push(`+${dataLines[i]}`)
+      } else if (i >= fileLines.length) {
+        result.push(`+${dataLines[i]}`)
+      } else {
+        result.push(`-${fileLines[i]}`)
+      }
+    }
+  }
+
+  if (!diffFound) return ""
+  return result.join("\n")
+}
+
+function jqFilter(args: string[], data: string): string {
+  if (args.length === 0) return data
+
+  const filter = args[0]
+  let parsed: any
+  try {
+    parsed = JSON.parse(data)
+  } catch {
+    return data
+  }
+
+  if (filter === ".") {
+    return JSON.stringify(parsed, null, 2)
+  }
+
+  if (filter === ".key" || filter === ".name" || filter === ".id") {
+    const key = filter.slice(1)
+    if (Array.isArray(parsed)) {
+      return parsed.map(item => String(item[key] ?? "")).join("\n")
+    }
+    return String(parsed[key] ?? "")
+  }
+
+  if (filter.startsWith(".[]")) {
+    if (Array.isArray(parsed)) {
+      const rest = filter.slice(3) // e.g. ".key"
+      if (rest) {
+        const key = rest.slice(1)
+        return parsed.map(item => String(item[key] ?? "")).join("\n")
+      }
+      return parsed.map(item => JSON.stringify(item)).join("\n")
+    }
+    return data
+  }
+
+  if (filter.startsWith('.') && filter.includes('.')) {
+    const keys = filter.slice(1).split(".")
+    let val: any = parsed
+    for (const key of keys) {
+      if (val && typeof val === "object") val = val[key]
+      else return data
+    }
+    if (val === undefined) return data
+    if (typeof val === "object") return JSON.stringify(val, null, 2)
+    return String(val)
   }
 
   return data
@@ -815,8 +1067,20 @@ export function validateStep(state: LabState, steps: LabStep[], stepIndex: numbe
           const noError = !h.output.startsWith("bash:") && !h.output.startsWith("fatal:") && !h.output.startsWith("error:")
           return matchCmd && noError
         })
-        checks.push({ type: "command_history", label: pattern, passed: found, error: found ? undefined : `Belum menjalankan: '${pattern}'` })
+        checks.push({ type: "command_history", label: pattern, passed: found, error: found ? undefined : `Belum menjalankan: '${pattern}' (atau output error)` })
         if (!found) errors.push(`Belum menjalankan perintah: '${pattern}' (atau output error)`)
+        break
+      }
+      case "command_exact": {
+        if (!v.command) { checks.push({ type: "command_exact", label: v.command || "-", passed: false, error: "Command pattern tidak valid" }); break }
+        const exactPattern = v.command.trim()
+        const exactFound = state.commandHistory.some(h => {
+          const cmd = h.command.trim()
+          const noError = !h.output.startsWith("bash:") && !h.output.startsWith("fatal:") && !h.output.startsWith("error:")
+          return cmd === exactPattern && noError
+        })
+        checks.push({ type: "command_exact", label: exactPattern, passed: exactFound, error: exactFound ? undefined : `Belum menjalankan perintah persis: '${exactPattern}'` })
+        if (!exactFound) errors.push(`Belum menjalankan perintah persis: '${exactPattern}'`)
         break
       }
       case "docker_image": {

@@ -1,4 +1,6 @@
 import { LabState, CommandResult } from "./types.js"
+import crypto from "crypto"
+import { codeExec } from "./database.js"
 
 export function systemExec(args: string[], state: LabState): CommandResult {
   if (args.length === 0) return { output: "Usage: ps | top | whoami | id | env | df | du | free | uname | clear | exit | history", state }
@@ -44,6 +46,20 @@ export function systemExec(args: string[], state: LabState): CommandResult {
     case "source": return sourceSim(rest, state)
     case "awk": return awkSim(rest, state)
     case "cut": return cutSim(rest, state)
+    case "quit": return { output: "logout\n\nSession terminated.", state }
+    case "set": return setSim(rest, state)
+    case "unset": return unsetSim(rest, state)
+    case "unalias": return unaliasSim(rest, state)
+    case "umask": return umaskSim(rest, state)
+    case "killall": return killallSim(rest, state)
+    case "help": return helpSim(state)
+    case "ssh": return sshSim(rest, state)
+    case "telnet": return telnetSim(rest, state)
+    case "watch": return watchSim(rest, state)
+    case "more": case "less": return moreSim(rest, state)
+    case "pip": return pipSim(rest, state)
+    case "npm": return npmSim(rest, state)
+    case "python3": case "python": return pythonSim(rest, state)
     default: return { output: `system: unknown command '${cmd}'`, state }
   }
 }
@@ -561,4 +577,242 @@ function cutSim(args: string[], state: LabState): CommandResult {
   if (args.length === 0) return { output: "", state }
   // Simplified cut: -d: -f1 or -c1-5
   return { output: "(cut processed)", state }
+}
+
+function setSim(args: string[], state: LabState): CommandResult {
+  if (args.length === 0) {
+    let output = ""
+    for (const [key, val] of Object.entries(state.environment)) {
+      if (!key.startsWith("ALIAS_")) output += `${key}=${val}\n`
+    }
+    return { output: output.trimEnd() || "HOME=/root\nPATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\nUSER=root", state }
+  }
+  for (const arg of args) {
+    if (arg.includes("=")) {
+      const eqIdx = arg.indexOf("=")
+      const name = arg.slice(0, eqIdx)
+      let value = arg.slice(eqIdx + 1)
+      if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+        value = value.slice(1, -1)
+      }
+      state.environment[name] = value
+    }
+  }
+  return { output: "", state }
+}
+
+function unsetSim(args: string[], state: LabState): CommandResult {
+  for (const name of args) {
+    delete state.environment[name]
+  }
+  return { output: "", state }
+}
+
+function unaliasSim(args: string[], state: LabState): CommandResult {
+  if (args.includes("-a")) {
+    for (const key of Object.keys(state.environment)) {
+      if (key.startsWith("ALIAS_")) delete state.environment[key]
+    }
+    return { output: "", state }
+  }
+  for (const name of args) {
+    delete state.environment[`ALIAS_${name}`]
+  }
+  return { output: "", state }
+}
+
+function umaskSim(args: string[], state: LabState): CommandResult {
+  if (args.length === 0) {
+    return { output: "0022", state }
+  }
+  // Accept octal mode string
+  const mask = args[0]
+  if (/^[0-7]{3,4}$/.test(mask)) {
+    state.environment["UMASK"] = mask
+  }
+  return { output: "", state }
+}
+
+function killallSim(args: string[], state: LabState): CommandResult {
+  if (args.length === 0) return { output: "killall: missing operand", state, exitCode: 1 }
+  const signalArg = args.filter(a => a.startsWith("-"))
+  const names = args.filter(a => !a.startsWith("-"))
+  const results: string[] = []
+  for (const name of names) {
+    const procs = [
+      { pid: 345, cmd: "sshd" },
+      { pid: 523, cmd: "apache2" },
+      { pid: 612, cmd: "cron" },
+      { pid: 678, cmd: "nginx" },
+      { pid: 789, cmd: "bash" },
+      { pid: 901, cmd: "python3" },
+      { pid: 912, cmd: "node" },
+    ]
+    const matched = procs.filter(p => p.cmd === name || p.cmd.includes(name))
+    if (matched.length === 0) {
+      results.push(`${name}: no process found`)
+    } else {
+      for (const p of matched) {
+        results.push(`Killed ${p.cmd}(${p.pid})`)
+      }
+    }
+  }
+  return { output: results.join("\n"), state }
+}
+
+function helpSim(state: LabState): CommandResult {
+  return {
+    output: `GNU bash, version 5.1.16(1)-release (x86_64-pc-linux-gnu)
+These shell commands are defined internally.  Type \`help' to see this list.
+Type \`help name' to find out more about the function \`name'.
+
+Job control:
+  bg          fg          jobs        kill        wait
+
+Shell built-in commands:
+  alias       cd          echo        exit        export     help
+  history     pwd         set         unalias     unset      type
+  umask       source      printf      read        trap       exec`,
+    state
+  }
+}
+
+function sshSim(args: string[], state: LabState): CommandResult {
+  const flags = args.filter(a => a.startsWith("-"))
+  const nonFlags = args.filter(a => !a.startsWith("-"))
+  const flagsStr = flags.join(" ")
+
+  if (nonFlags.length === 0) {
+    return { output: `usage: ssh [-46AaCfGgKkMNnqsTtVvXxYy] [-B bind_interface] [-b bind_address] [-c cipher_spec] [-D [bind_address:]port] [-E log_file] [-e escape_char] [-F configfile] [-I pkcs11] [-i identity_file] [-J destination] [-L address] [-l login_name] [-m mac_spec] [-O ctl_cmd] [-o option] [-p port] [-Q query_option] [-R address] [-S ctl_path] [-W host:port] [-w local_tun:remote_tun] destination [command]`, state, exitCode: 1 }
+  }
+
+  const destination = nonFlags[0]
+  const port = flags.includes("-p") && nonFlags.length > 1 ? nonFlags[1] : "22"
+  const user = flags.includes("-l") && nonFlags.length > 1 ? nonFlags[1] : "root"
+
+  return {
+    output: `ssh: connect to host ${destination} port ${port}: Connection timed out
+The authenticity of host '${destination} (10.0.0.1)' can't be established.
+ED25519 key fingerprint is SHA256:${crypto.createHash("sha256").update(destination).digest("hex").slice(0, 40)}.
+Are you sure you want to continue connecting (yes/no/[fingerprint])?`,
+    state
+  }
+}
+
+function telnetSim(args: string[], state: LabState): CommandResult {
+  if (args.length === 0) {
+    return { output: `telnet> `, state }
+  }
+  const host = args[0]
+  const port = args[1] || "23"
+  return {
+    output: `Trying ${host}...
+Connected to ${host}.
+Escape character is '^]'.
+
+Ubuntu 22.04 LTS
+${host} login: `,
+    state
+  }
+}
+
+function watchSim(args: string[], state: LabState): CommandResult {
+  if (args.length === 0) return { output: "watch: no command specified", state, exitCode: 1 }
+  const interval = args.includes("-n") ? parseInt(args[args.indexOf("-n") + 1]) || 2 : 2
+  const cmd = args.filter((a, i) => !a.startsWith("-") && (i === 0 || !args[i-1].startsWith("-")) || i === 0).filter(a => !a.startsWith("-")).join(" ")
+  return {
+    output: `Every ${interval}.0s: ${cmd}
+
+${state.hostname}                                      ${new Date().toLocaleString()}
+
+(This is a simulation. In a real terminal, watch would refresh continuously.)`,
+    state
+  }
+}
+
+function moreSim(args: string[], state: LabState): CommandResult {
+  const path = args.filter(a => !a.startsWith("-"))[0]
+  if (!path) return { output: "No file specified. Using pager...\n(EOF)", state }
+
+  const fullPath = path.startsWith("/") ? path : state.cwd + "/" + path
+  const entry = state.files[fullPath]
+  if (!entry || entry.type !== "file") {
+    return { output: `more: cannot open '${path}': No such file or directory`, state, exitCode: 1 }
+  }
+
+  const content = entry.content || ""
+  const lines = content.split("\n")
+  const shown = lines.slice(0, Math.min(lines.length, process.stdout.rows - 2 || 24))
+  return { output: shown.join("\n") + "\n--More--(Next lines: " + Math.min(lines.length - shown.length, (process.stdout.rows - 2 || 24)) + ")", state }
+}
+
+function pipSim(args: string[], state: LabState): CommandResult {
+  if (args.length === 0) return { output: "Usage: pip install <package>", state }
+  const cmd = args[0]
+  if (cmd === "install") {
+    const pkgs = args.slice(1).filter(a => !a.startsWith("-"))
+    if (pkgs.length === 0) return { output: "pip install: missing package name", state }
+    return { output: `Collecting ${pkgs[0]}
+  Downloading ${pkgs[0]}-1.0.0-py3-none-any.whl (25 kB)
+Installing collected packages: ${pkgs[0]}
+Successfully installed ${pkgs[0]}-1.0.0`, state }
+  }
+  if (cmd === "list") {
+    return { output: "Package    Version\n---------- -------\npip        23.0.1\nsetuptools 59.6.0\n", state }
+  }
+  if (cmd === "freeze") {
+    return { output: "", state }
+  }
+  return { output: `pip: unknown command '${cmd}'`, state, exitCode: 1 }
+}
+
+function npmSim(args: string[], state: LabState): CommandResult {
+  if (args.length === 0) return { output: "Usage: npm install <package>", state }
+  const cmd = args[0]
+  if (cmd === "install") {
+    const pkgs = args.slice(1).filter(a => !a.startsWith("-"))
+    if (pkgs.length === 0) return { output: "npm notice created a lockfile as package-lock.json. You should commit this file.\nup to date in 0.5s", state }
+    return { output: `npm notice created a lockfile as package-lock.json.
+added 1 package in 1s`, state }
+  }
+  if (cmd === "run") {
+    const script = args[1] || ""
+    if (script === "dev" || script === "build" || script === "test" || script === "start") {
+      return { output: `> project@1.0.0 ${script}\n> node index.js\n\nServer running on port 3000`, state }
+    }
+    return { output: `npm ERR! missing script: ${script}`, state, exitCode: 1 }
+  }
+  if (cmd === "test") {
+    return { output: `> project@1.0.0 test
+> jest
+
+PASS  src/index.test.js
+Tests:   1 passed, 1 total`, state }
+  }
+  return { output: `npm: unknown command '${cmd}'`, state, exitCode: 1 }
+}
+
+function pythonSim(args: string[], state: LabState): CommandResult {
+  if (args.length === 0) {
+    return { output: "Python 3.10.12 (main, Jun 11 2023, 05:26:28) [GCC 11.4.0] on linux\nType \"help\", \"copyright\", \"credits\" or \"license\" for more information.\n>>> ", state }
+  }
+  if (args[0] === "--version" || args[0] === "-V") {
+    return { output: "Python 3.10.12", state }
+  }
+  if (args[0] === "-c" && args.length > 1) {
+    return codeExec(args.slice(1), state)
+  }
+  if (args[0] === "-m" && args[1] === "http.server") {
+    return { output: "Serving HTTP on 0.0.0.0 port 8000 (http://0.0.0.0:8000/) ...", state }
+  }
+  const file = args[args.length - 1]
+  if (file && !file.startsWith("-")) {
+    const fullPath = file.startsWith("/") ? file : state.cwd + "/" + file
+    const entry = state.files[fullPath]
+    if (!entry || entry.type !== "file") {
+      return { output: `python3: can't open file '${file}': [Errno 2] No such file or directory`, state, exitCode: 2 }
+    }
+    return { output: "", state }
+  }
+  return { output: "", state }
 }

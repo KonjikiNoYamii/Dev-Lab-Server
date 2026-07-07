@@ -30,6 +30,12 @@ export const fsSimulator: Simulator = (args, state) => {
     case "sha256sum": return sha256sum(rest, state)
     case "strings": return stringsCmd(rest, state)
     case "file": return fileCmd(rest, state)
+    case "rmdir": return rmdir(rest, state)
+    case "chown": return chownCmd(rest, state)
+    case "chgrp": return chgrpCmd(rest, state)
+    case "stat": return statCmd(rest, state)
+    case "ln": return link(rest, state)
+    case "uniq": return uniqFile(rest, state)
     default: return { output: `error: fs: unknown command '${cmd}'`, state }
   }
 }
@@ -676,13 +682,14 @@ function which(args: string[], state: LabState): CommandResult {
     const knownCommands = [
       "ls", "cd", "pwd", "cat", "mkdir", "touch", "echo", "rm", "cp", "mv",
       "chmod", "find", "head", "tail", "grep", "wc", "sort", "which",
-      "sha256sum", "strings", "file",
+      "sha256sum", "strings", "file", "rmdir", "chown", "chgrp", "stat", "ln", "uniq",
       "docker", "docker-compose", "ping", "ping6", "curl", "nslookup", "dig", "traceroute",
       "iptables", "ip6tables",
       "ps", "top", "whoami", "id", "env", "df", "du", "free",
       "uname", "git", "ssh", "systemctl", "journalctl", "nano", "vim", "less",
       "cat >", "clear", "exit", "history", "hostname", "printenv", "export",
       "alias", "pgrep", "dmesg", "sysctl", "awk", "cut", "source",
+      "xargs", "tr", "tee", "sed", "diff", "jq", "killall", "umask", "watch",
     ]
     if (knownCommands.includes(cmd)) {
       results.push(`/usr/bin/${cmd}`)
@@ -691,4 +698,159 @@ function which(args: string[], state: LabState): CommandResult {
     }
   }
   return { output: results.join("\n"), state }
+}
+
+function rmdir(args: string[], state: LabState): CommandResult {
+  if (args.length === 0) return { output: "rmdir: missing operand", state }
+  const results: string[] = []
+  for (const p of args) {
+    if (p.startsWith("-")) continue
+    const fullPath = resolvePath(p, state)
+    const entry = getFile(fullPath, state)
+    if (!entry) {
+      results.push(`rmdir: failed to remove '${pathBasename(fullPath)}': No such file or directory`)
+      continue
+    }
+    if (entry.type !== "dir") {
+      results.push(`rmdir: failed to remove '${pathBasename(fullPath)}': Not a directory`)
+      continue
+    }
+    if (entry.children && entry.children.length > 0) {
+      results.push(`rmdir: failed to remove '${pathBasename(fullPath)}': Directory not empty`)
+      continue
+    }
+    unsetFile(fullPath, state)
+  }
+  return { output: results.join("\n"), state }
+}
+
+function chownCmd(args: string[], state: LabState): CommandResult {
+  if (args.length < 2) return { output: "chown: missing operand", state }
+  const ownerSpec = args[0]
+  const paths = args.slice(1).filter(a => !a.startsWith("-"))
+  const results: string[] = []
+  for (const p of paths) {
+    const fullPath = resolvePath(p, state)
+    const entry = getFile(fullPath, state)
+    if (!entry) {
+      results.push(`chown: cannot access '${pathBasename(fullPath)}': No such file or directory`)
+      continue
+    }
+    entry.owner = ownerSpec
+  }
+  return { output: results.join("\n"), state }
+}
+
+function chgrpCmd(args: string[], state: LabState): CommandResult {
+  if (args.length < 2) return { output: "chgrp: missing operand", state }
+  const group = args[0]
+  const paths = args.slice(1).filter(a => !a.startsWith("-"))
+  const results: string[] = []
+  for (const p of paths) {
+    const fullPath = resolvePath(p, state)
+    const entry = getFile(fullPath, state)
+    if (!entry) {
+      results.push(`chgrp: cannot access '${pathBasename(fullPath)}': No such file or directory`)
+      continue
+    }
+    entry.group = group
+  }
+  return { output: results.join("\n"), state }
+}
+
+function statCmd(args: string[], state: LabState): CommandResult {
+  if (args.length === 0) return { output: "stat: missing operand", state }
+  const results: string[] = []
+  for (const p of args) {
+    if (p.startsWith("-")) continue
+    const fullPath = resolvePath(p, state)
+    const entry = getFile(fullPath, state)
+    if (!entry) {
+      results.push(`stat: cannot stat '${pathBasename(fullPath)}': No such file or directory`)
+      continue
+    }
+    const perms = entry.permissions || (entry.type === "dir" ? "drwxr-xr-x" : "-rw-r--r--")
+    const size = entry.content ? entry.content.length : 0
+    const owner = entry.owner || "root"
+    const group = entry.group || "root"
+    const blocks = Math.ceil(size / 512)
+    results.push(`  File: ${fullPath}`)
+    results.push(`  Size: ${size}\t\tBlocks: ${blocks}\t\tIO Block: 4096\t${entry.type === "dir" ? "directory" : "regular file"}`)
+    results.push(`Device: 0,0\tInode: 0\tLinks: 1`)
+    results.push(`Access: (${perms})\tUid: (0/${owner})\tGid: (0/${group})`)
+  }
+  return { output: results.join("\n"), state }
+}
+
+function link(args: string[], state: LabState): CommandResult {
+  const flags = args.filter(a => a.startsWith("-"))
+  const paths = args.filter(a => !a.startsWith("-"))
+  const symbolic = flags.includes("-s")
+
+  if (paths.length < 2) return { output: "ln: missing file operand", state }
+
+  const target = resolvePath(paths[0], state)
+  const linkName = resolvePath(paths[1], state)
+
+  const targetEntry = getFile(target, state)
+  if (!targetEntry) return { output: `ln: failed to access '${pathBasename(target)}': No such file or directory`, state }
+
+  if (!ensureParent(linkName, state)) {
+    return { output: `ln: failed to create symbolic link '${pathBasename(linkName)}': No such file or directory`, state }
+  }
+
+  const exists = getFile(linkName, state)
+  if (exists && !flags.includes("-f")) {
+    return { output: `ln: failed to create symbolic link '${pathBasename(linkName)}': File exists`, state }
+  }
+
+  if (symbolic) {
+    setFile(linkName, { type: "symlink", content: paths[0], permissions: "lrwxrwxrwx" }, state)
+  } else {
+    // Hard link: copy the file
+    if (targetEntry.type === "file") {
+      setFile(linkName, { ...targetEntry }, state)
+    } else {
+      return { output: `ln: ${pathBasename(target)}: hard link not allowed for directory`, state }
+    }
+  }
+  return { output: "", state }
+}
+
+function uniqFile(args: string[], state: LabState): CommandResult {
+  const flags = args.filter(a => a.startsWith("-"))
+  const paths = args.filter(a => !a.startsWith("-"))
+  const count = flags.includes("-c")
+  const repeated = flags.includes("-d")
+  const unrepeated = flags.includes("-u")
+
+  if (paths.length === 0) return { output: "", state }
+
+  const path = resolvePath(paths[0], state)
+  const entry = getFile(path, state)
+  if (!entry) return { output: `uniq: ${pathBasename(path)}: No such file or directory`, state }
+
+  const lines = (entry.content || "").split("\n")
+  const result: string[] = []
+  let i = 0
+  while (i < lines.length) {
+    let j = i + 1
+    while (j < lines.length && lines[j] === lines[i]) j++
+    const lineCount = j - i
+    if (repeated && lineCount === 1) { i = j; continue }
+    if (unrepeated && lineCount > 1) { i = j; continue }
+    if (count) {
+      result.push(`${lineCount} ${lines[i]}`)
+    } else {
+      result.push(lines[i])
+    }
+    i = j
+  }
+
+  if (paths.length > 1) {
+    const outPath = resolvePath(paths[1], state)
+    setFile(outPath, { type: "file", content: result.join("\n") + "\n", permissions: "-rw-r--r--" }, state)
+    return { output: "", state }
+  }
+  return { output: result.join("\n"), state }
 }

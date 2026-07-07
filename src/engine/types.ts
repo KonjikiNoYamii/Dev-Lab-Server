@@ -1,8 +1,10 @@
 export interface FileEntry {
-  type: "file" | "dir"
+  type: "file" | "dir" | "symlink"
   content?: string
   children?: string[]
   permissions?: string
+  owner?: string
+  group?: string
 }
 
 export interface DockerContainer {
@@ -65,6 +67,10 @@ export interface LabState {
   }
   environment: Record<string, string>
   commandHistory: { command: string; timestamp: string; output: string }[]
+  database?: {
+    buffer: string
+  }
+  codeOutput?: string
 }
 
 export interface CommandResult {
@@ -74,7 +80,7 @@ export interface CommandResult {
 }
 
 export interface StepValidation {
-  type: "file_exists" | "file_contains" | "dir_exists" | "command_history" | "output_contains" | "state_condition" | "docker_image" | "docker_container" | "docker_container_running" | "iptables_rule" | "custom"
+  type: "file_exists" | "file_contains" | "dir_exists" | "command_history" | "command_exact" | "output_contains" | "state_condition" | "docker_image" | "docker_container" | "docker_container_running" | "iptables_rule" | "custom"
   path?: string
   contains?: string
   command?: string
