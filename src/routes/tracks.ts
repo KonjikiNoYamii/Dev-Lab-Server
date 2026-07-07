@@ -67,6 +67,13 @@ router.get("/api/tracks/:slug", async (req: Request, res: Response) => {
     return
   }
 
+  // Fetch in-progress lab sessions: started (stepIndex > 0) but not completed
+  const inProgressSessions = await prisma.labSession.findMany({
+    where: { userId, completed: false, stepIndex: { gt: 0 } },
+    select: { scenarioId: true },
+  })
+  const inProgressSet = new Set(inProgressSessions.map(ls => ls.scenarioId))
+
   const modules = track.modules.map((m) => {
     const total = m.scenarios.length
     const completed = m.scenarios.filter((s) => s.progress[0]?.completed).length
@@ -88,8 +95,14 @@ router.get("/api/tracks/:slug", async (req: Request, res: Response) => {
         difficulty: (s as any).difficulty || 'beginner',
         completed: s.progress[0]?.completed ?? false,
         attempts: s.progress[0]?.attempts ?? 0,
+        inProgress: inProgressSet.has(s.id),
       })),
     }
+  })
+
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { placementDone: true, recommendedModule: true, placementAnswers: true },
   })
 
   res.json({
@@ -99,6 +112,11 @@ router.get("/api/tracks/:slug", async (req: Request, res: Response) => {
     desc: track.desc,
     icon: track.icon,
     modules,
+    placement: {
+      done: user?.placementDone ?? false,
+      recommendedModule: user?.recommendedModule ?? 1,
+      answers: user?.placementAnswers,
+    },
   })
 })
 

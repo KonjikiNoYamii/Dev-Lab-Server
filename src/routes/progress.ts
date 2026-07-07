@@ -189,6 +189,11 @@ router.post("/api/progress", async (req: Request, res: Response) => {
 router.get("/api/streak", async (req: Request, res: Response) => {
   const userId = req.userId!
 
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { freezeTokens: true, lastFrozenAt: true },
+  })
+
   const activities = await prisma.dailyActivity.findMany({
     where: { userId },
     orderBy: { date: "desc" },
@@ -200,21 +205,37 @@ router.get("/api/streak", async (req: Request, res: Response) => {
 
   let streak = 0
   let currentStreak = 0
+  let frozenUsed = 0
 
-  // Calculate current streak
   const dates = activities.map(a => {
     const d = new Date(a.date)
     d.setHours(0, 0, 0, 0)
     return d.getTime()
   })
 
-  // Deduplicate dates
   const uniqueDates = [...new Set(dates)].sort((a, b) => b - a)
 
   if (uniqueDates.length > 0) {
     const diffFromToday = Math.floor((today.getTime() - uniqueDates[0]) / 86400000)
-    // If last activity is today or yesterday, streak is active
-    if (diffFromToday <= 1) {
+    const gap = diffFromToday - 1
+
+    if (gap > 0) {
+      const lastFrozenAt = user?.lastFrozenAt
+      const frozenToday = lastFrozenAt ? Math.floor((today.getTime() - new Date(lastFrozenAt).getTime()) / 86400000) === 0 : false
+      if (!frozenToday && (user?.freezeTokens ?? 0) >= gap) {
+        frozenUsed = gap
+        await prisma.user.update({
+          where: { id: userId },
+          data: {
+            freezeTokens: { decrement: gap },
+            lastFrozenAt: today,
+          },
+        })
+      }
+    }
+
+    const effectiveGap = diffFromToday - frozenUsed
+    if (effectiveGap <= 1) {
       currentStreak = 1
       for (let i = 1; i < uniqueDates.length; i++) {
         const diff = Math.floor((uniqueDates[i - 1] - uniqueDates[i]) / 86400000)
@@ -224,7 +245,6 @@ router.get("/api/streak", async (req: Request, res: Response) => {
     }
   }
 
-  // Calculate longest streak
   if (uniqueDates.length > 0) {
     let maxStreak = 1
     let tempStreak = 1
@@ -238,7 +258,47 @@ router.get("/api/streak", async (req: Request, res: Response) => {
 
   const todayActive = uniqueDates.length > 0 && Math.floor((today.getTime() - uniqueDates[0]) / 86400000) === 0
 
-  res.json({ currentStreak, longestStreak: streak, todayActive, totalDays: uniqueDates.length })
+  res.json({
+    currentStreak,
+    longestStreak: streak,
+    todayActive,
+    totalDays: uniqueDates.length,
+    freezeTokens: user?.freezeTokens ?? 0,
+    frozenUsed,
+  })
+})
+
+router.post("/api/streak/buy-freeze", async (req: Request, res: Response) => {
+  const userId = req.userId!
+  const COST = 200
+
+  const xpResult = await prisma.xpEvent.aggregate({
+    where: { userId },
+    _sum: { amount: true },
+  })
+  const totalXp = xpResult._sum?.amount ?? 0
+
+  if (totalXp < COST) {
+    res.status(400).json({ error: `Minimal ${COST} XP untuk membeli freeze` })
+    return
+  }
+
+  await prisma.$transaction([
+    prisma.xpEvent.create({
+      data: { userId, amount: -COST, source: "purchase", label: "Beli streak freeze" },
+    }),
+    prisma.user.update({
+      where: { id: userId },
+      data: { freezeTokens: { increment: 1 } },
+    }),
+  ])
+
+  const updated = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { freezeTokens: true },
+  })
+
+  res.json({ freezeTokens: updated?.freezeTokens ?? 0, cost: COST })
 })
 
 export default router

@@ -270,6 +270,15 @@ router.post("/api/lab/:id/exec", async (req: Request, res: Response) => {
           })
           return { type: check.type, label: pattern, passed: found, error: found ? undefined : `Belum menjalankan: '${pattern}'` }
         }
+        if (check.type === "command_exact") {
+          const exactPattern = (check.command || "").trim()
+          const exactFound = history.some((h: any) => {
+            const cmd = h.command.trim()
+            const noError = !h.output.startsWith("Error:") && !h.output.includes("Permission denied") && !h.output.includes("command not found") && !h.output.includes("No such file")
+            return cmd === exactPattern && noError
+          })
+          return { type: check.type, label: exactPattern, passed: exactFound, error: exactFound ? undefined : `Belum menjalankan perintah persis: '${exactPattern}'` }
+        }
         return { type: check.type, label: check.command || check.path || "-", passed: true }
       })
       currentStepChecks = rChecks
@@ -462,6 +471,43 @@ router.post("/api/terminal/exec", async (req: Request, res: Response) => {
   })
 })
 
+// POST /api/lab/:id/submit-quiz — Server-side quiz grading
+router.post("/api/lab/:id/submit-quiz", async (req: Request, res: Response) => {
+  const userId = req.userId!
+  const scenarioId = req.params.id as string
+  const { answers } = req.body
+
+  if (!Array.isArray(answers)) {
+    res.status(400).json({ error: "Answers array required" })
+    return
+  }
+
+  const scenario = await prisma.scenario.findUnique({ where: { id: scenarioId } })
+  if (!scenario) { res.status(404).json({ error: "Scenario not found" }); return }
+
+  let config: any = {}
+  try { config = JSON.parse(scenario.config) } catch {}
+
+  const questions: any[] = config.questions || (config.question ? [{ question: config.question, options: config.options, correctIndex: config.correctIndex, explanation: config.explanation }] : [])
+
+  if (questions.length === 0) {
+    res.status(400).json({ error: "No questions found in scenario" })
+    return
+  }
+
+  const results: Record<number, boolean> = {}
+  let correctCount = 0
+  for (let i = 0; i < questions.length; i++) {
+    const ans = answers[i]
+    const isCorrect = ans !== undefined && ans === questions[i].correctIndex
+    results[i] = isCorrect
+    if (isCorrect) correctCount++
+  }
+
+  const score = questions.length > 0 ? Math.round((correctCount / questions.length) * 100) : 0
+  res.json({ score, results, correctCount, total: questions.length })
+})
+
 // GET /api/search — Global search for scenarios
 router.get("/api/search", async (req: Request, res: Response) => {
   const q = (req.query.q as string || '').toLowerCase()
@@ -519,12 +565,23 @@ router.get("/api/profile", async (req: Request, res: Response) => {
 
   const totalScenarios = tracks.reduce((s, t) => s + t.modules.reduce((s2, m) => s2 + m.scenarios.length, 0), 0)
 
+  const fundamentalsScenarios = trackProgress.find(t => t.slug === 'fundamentals')
+  const totalFundamentals = fundamentalsScenarios?.total ?? 0
+  const completedFundamentals = fundamentalsScenarios?.completed ?? 0
+
   const achievements = [
     { label: 'Pertama Selesai', icon: 'check', unlocked: completedScenarios > 0 },
     { label: '100 XP', icon: 'star', unlocked: totalXp >= 100 },
     { label: '500 XP', icon: 'trophy', unlocked: totalXp >= 500 },
     { label: '1000 XP', icon: 'trophy', unlocked: totalXp >= 1000 },
     { label: 'Semua Track', icon: 'award', unlocked: completedScenarios >= totalScenarios },
+    { label: 'Halo, Dunia!', icon: 'terminal', unlocked: completedFundamentals >= 1 },
+    { label: 'Git Initiate', icon: 'git-branch', unlocked: completedFundamentals >= 3 },
+    { label: 'Pemburu Bug', icon: 'bug', unlocked: completedFundamentals >= 20 },
+    { label: 'Arsitek OOP', icon: 'layers', unlocked: completedFundamentals >= 30 },
+    { label: 'Panggilan Pertama', icon: 'globe', unlocked: completedFundamentals >= 35 },
+    { label: 'Lolos Checkpoint', icon: 'check-circle', unlocked: completedFundamentals >= 45 },
+    { label: 'Lulusan Fondasi', icon: 'graduation-cap', unlocked: totalFundamentals > 0 && completedFundamentals >= totalFundamentals },
   ]
 
   let currentStreak = 0
