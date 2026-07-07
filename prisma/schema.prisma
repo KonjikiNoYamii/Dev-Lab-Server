@@ -3,7 +3,7 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
@@ -18,6 +18,11 @@ model User {
   openToWork Boolean             @default(false)
   onboarded Boolean              @default(false)
   suspended Boolean              @default(false)
+  freezeTokens Int               @default(0)
+  lastFrozenAt DateTime?
+  placementDone  Boolean          @default(false)
+  placementAnswers Json?
+  recommendedModule Int           @default(1)
   createdAt DateTime             @default(now())
   progress  UserProgress[]
   sessions  LabSession[]
@@ -41,6 +46,7 @@ model User {
   techArticleQuizResults TechArticleQuizResult[]
   jobApplications JobApplication[]
   notifications Notification[]
+  incidentAttempts IncidentAttempt[]
 }
 
 model Track {
@@ -461,4 +467,42 @@ model Notification {
 
   user    User?    @relation(fields: [userId], references: [id])
   company Company? @relation(fields: [companyId], references: [id])
+}
+
+model IncidentScenario {
+  id           String             @id @default(cuid())
+  slug         String             @unique
+  trackSlug    String
+  title        String
+  desc         String
+  difficulty   String             @default("medium")
+  timeLimit    Int                @default(600)
+  xpReward     Int                @default(200)
+  initialState String             @default("{}")
+  checks       String             @default("[]")
+  hints        String             @default("[]")
+  createdAt    DateTime           @default(now())
+  attempts     IncidentAttempt[]
+}
+
+model IncidentAttempt {
+  id           String            @id @default(cuid())
+  userId       String
+  incidentId   String
+  incident     IncidentScenario  @relation(fields: [incidentId], references: [id])
+  score        Int               @default(0)
+  qualityScore Float             @default(0)
+  maxScore     Int               @default(100)
+  checksPassed Int               @default(0)
+  checksTotal  Int               @default(0)
+  commands     String            @default("[]")
+  hintsUsed    Int               @default(0)
+  timeSpent    Int               @default(0)
+  completed    Boolean           @default(false)
+  state        String            @default("{}")
+  startedAt    DateTime          @default(now())
+  completedAt  DateTime?
+  user         User              @relation(fields: [userId], references: [id])
+
+  @@unique([userId, incidentId])
 }
