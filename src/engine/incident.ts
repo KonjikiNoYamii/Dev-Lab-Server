@@ -355,6 +355,17 @@ Hint: Another process (${portOwner.name}, PID ${portOwner.pid}) is using port 80
       if (svc === 'openvpn') {
         inc.http['localhost'] = { status: 200, body: '<html><body><h1>OK</h1></body></html>' }
       }
+      if (svc === 'ecommerce-api' || svc === 'node-app') {
+        const ordersFile = inc.files?.['/opt/app/routes/orders.js'] || ''
+        const fixApplied = ordersFile.includes('clearInterval')
+        const memVal = fixApplied ? 2.5 : 12.5
+        const cpuVal = fixApplied ? 2.1 : 45.3
+        const delayVal = fixApplied ? 0 : 5000
+        const bodyVal = fixApplied ? '{"status":"ok","message":"API ready"}' : '{"status":"slow","message":"Database connection pool exhausted"}'
+        const nodeProc = inc.processes.find(p => p.name === 'node')
+        if (nodeProc) { nodeProc.mem = memVal; nodeProc.cpu = cpuVal }
+        inc.http['localhost:8080'] = { status: 200, body: bodyVal, delay: delayVal }
+      }
       return `Synchronizing state of ${unitFile} with SysV service...
 Starting ${unitFile}...`
     }
@@ -401,6 +412,23 @@ See "systemctl status ${unitFile}" and "journalctl -xe" for details.`
       }
       if (svc === 'openvpn') {
         inc.http['localhost'] = { status: 200, body: '<html><body><h1>OK</h1></body></html>' }
+      }
+      if (svc === 'ecommerce-api' || svc === 'node-app') {
+        const ordersFile = inc.files?.['/opt/app/routes/orders.js'] || ''
+        const fixApplied = ordersFile.includes('clearInterval')
+        if (fixApplied) {
+          const nodeProc = inc.processes.find(p => p.name === 'node')
+          if (nodeProc) { nodeProc.mem = 2.5; nodeProc.cpu = 2.1 }
+          if (inc.http['localhost:8080']) {
+            inc.http['localhost:8080'] = { status: 200, body: '{"status":"ok","message":"API ready"}', delay: 0 }
+          }
+        } else {
+          const nodeProc = inc.processes.find(p => p.name === 'node')
+          if (nodeProc) { nodeProc.mem = 12.5; nodeProc.cpu = 45.3 }
+          if (inc.http['localhost:8080']) {
+            inc.http['localhost:8080'] = { status: 200, body: '{"status":"slow","message":"Database connection pool exhausted"}', delay: 5000 }
+          }
+        }
       }
       return `Restarting ${unitFile}...`
     }
@@ -605,14 +633,20 @@ function handleCurl(args: string[], inc: IncidentState): string {
   const cleanUrl = url.replace(/^https?:\/\//, '').split('/')[0]
   const httpInfo = inc.http[cleanUrl] || inc.http['localhost'] || { status: 502, body: '' }
 
+  let delayNote = ''
+  if (httpInfo.delay && httpInfo.delay > 0) {
+    const delaySec = (httpInfo.delay / 1000).toFixed(1)
+    delayNote = `curl: (28) Connection timed out after ${delaySec} seconds\nTrying again...\n`
+  }
+
   if (httpInfo.status >= 400) {
-    return `HTTP/1.1 ${httpInfo.status} Bad Gateway
+    return `${delayNote}HTTP/1.1 ${httpInfo.status} Bad Gateway
 Content-Type: text/html
 
 ${httpInfo.body}`
   }
 
-  return `HTTP/1.1 ${httpInfo.status} OK
+  return `${delayNote}HTTP/1.1 ${httpInfo.status} OK
 Content-Type: text/html
 Content-Length: ${httpInfo.body.length}
 
@@ -661,6 +695,7 @@ function ensureProcessRunning(svc: string, inc: IncidentState) {
   if (svc === 'nginx') inc.ports[80] = getActivePid(svc, inc) || 0
   if (svc === 'apache2') inc.ports[80] = getActivePid(svc, inc) || 0
   if (svc === 'sshd') inc.ports[22] = getActivePid(svc, inc) || 345
+  if (svc === 'ecommerce-api' || svc === 'node-app') inc.ports[8080] = getActivePid(svc, inc) || 0
 }
 
 function markProcessDead(svc: string, inc: IncidentState) {
