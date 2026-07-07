@@ -1,0 +1,304 @@
+slug: devops-ecommerce-memory-leak
+track: devops
+title: "E-commerce API Memory Leak — Investigasi Code & Database"
+difficulty: hard
+timeLimit: 1200
+xpReward: 400
+description: |
+  Aplikasi e-commerce API tiba-tiba lambat. Tim monitoring melaporkan
+  memory usage server naik terus sampai 85% dalam 30 menit terakhir.
+  Ada dugaan memory leak di kode aplikasi.
+
+  Investigasi menggunakan kombinasi terminal, SQL, dan debugging kode:
+  1. Cek kondisi server (top, curl, log)
+  2. Analisis source code aplikasi
+  3. Query database untuk validasi data
+  4. Perbaiki kode dan restart service
+  5. Verifikasi aplikasi kembali normal
+
+  Lokasi aplikasi: /opt/app/
+  Log: /var/log/app/error.log
+
+initialState:
+  services:
+    nginx: running
+    sshd: running
+    ecommerce-api: running
+  processes:
+    - name: systemd
+      pid: 1
+      user: root
+      cpu: 0
+      mem: 0
+      state: Ss
+    - name: nginx
+      pid: 1250
+      user: www-data
+      cpu: 0.5
+      mem: 0.3
+      state: Ss
+    - name: node
+      pid: 3241
+      user: app
+      cpu: 45.3
+      mem: 12.5
+      state: Rl
+    - name: sshd
+      pid: 789
+      user: root
+      cpu: 0
+      mem: 0.1
+      state: Ss
+    - name: bash
+      pid: 790
+      user: root
+      cpu: 0
+      mem: 0.1
+      state: Ss
+  ports:
+    80: 1250
+    8080: 3241
+    22: 789
+  http:
+    localhost:
+      status: 200
+      body: "<html><body><h1>Welcome to DevLab</h1></body></html>"
+    localhost:8080:
+      status: 200
+      body: '{"status":"slow","message":"Database connection pool exhausted"}'
+      delay: 5000
+  files:
+    /opt/app/package.json: |
+      {
+        "name": "ecommerce-api",
+        "version": "1.0.0",
+        "private": true,
+        "scripts": {
+          "start": "node server.js"
+        },
+        "dependencies": {
+          "express": "^4.18.2",
+          "better-sqlite3": "^9.4.3",
+          "cors": "^2.8.5"
+        }
+      }
+    /opt/app/server.js: |
+      const express = require('express');
+      const cors = require('cors');
+      const productsRouter = require('./routes/products');
+      const ordersRouter = require('./routes/orders');
+      const app = express();
+      const PORT = 8080;
+
+      app.use(cors());
+      app.use(express.json());
+
+      app.get('/api/health', (req, res) => {
+        res.json({ status: 'ok', uptime: process.uptime() });
+      });
+
+      app.use('/api/products', productsRouter);
+      app.use('/api/orders', ordersRouter);
+
+      app.listen(PORT, () => {
+        console.log(`E-commerce API running on port ${PORT}`);
+      });
+    /opt/app/db/database.js: |
+      const Database = require('better-sqlite3');
+      const path = require('path');
+
+      const db = new Database(path.join(__dirname, '..', 'ecommerce.db'));
+
+      db.pragma('journal_mode = WAL');
+      db.pragma('foreign_keys = ON');
+
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS products (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT NOT NULL,
+          price REAL NOT NULL,
+          stock INTEGER DEFAULT 0,
+          category TEXT,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+      `);
+
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS orders (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          product_id INTEGER NOT NULL,
+          quantity INTEGER NOT NULL,
+          total REAL NOT NULL,
+          status TEXT DEFAULT 'pending',
+          customer_email TEXT,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          FOREIGN KEY (product_id) REFERENCES products(id)
+        )
+      `);
+
+      // Seed data
+      const productCount = db.prepare('SELECT COUNT(*) as count FROM products').get();
+      if (productCount.count === 0) {
+        db.exec(`
+          INSERT INTO products (name, price, stock, category) VALUES
+          ('Laptop ThinkPad X1', 15999000, 12, 'Electronics'),
+          ('Mechanical Keyboard', 899000, 45, 'Accessories'),
+          ('Wireless Mouse', 349000, 78, 'Accessories'),
+          ('27-inch Monitor 4K', 5499000, 8, 'Electronics'),
+          ('USB-C Hub 7-in-1', 249000, 120, 'Accessories'),
+          ('Standing Desk Pro', 4299000, 3, 'Furniture')
+        `);
+        db.exec(`
+          INSERT INTO orders (product_id, quantity, total, status, customer_email) VALUES
+          (1, 1, 15999000, 'completed', 'budi@example.com'),
+          (2, 2, 1798000, 'completed', 'siti@example.com'),
+          (4, 1, 5499000, 'pending', 'andi@example.com'),
+          (1, 1, 15999000, 'pending', 'budi@example.com'),
+          (3, 5, 1745000, 'shipped', 'dewi@example.com')
+        `);
+      }
+
+      module.exports = db;
+    /opt/app/routes/products.js: |
+      const express = require('express');
+      const router = express.Router();
+      const db = require('../db/database');
+
+      router.get('/', (req, res) => {
+        try {
+          const products = db.prepare('SELECT * FROM products ORDER BY name').all();
+          res.json({ data: products, total: products.length });
+        } catch (err) {
+          res.status(500).json({ error: err.message });
+        }
+      });
+
+      router.get('/:id', (req, res) => {
+        try {
+          const product = db.prepare('SELECT * FROM products WHERE id = ?').get(req.params.id);
+          if (!product) return res.status(404).json({ error: 'Product not found' });
+          res.json({ data: product });
+        } catch (err) {
+          res.status(500).json({ error: err.message });
+        }
+      });
+
+      module.exports = router;
+    /opt/app/routes/orders.js: |
+      const express = require('express');
+      const router = express.Router();
+      const db = require('../db/database');
+
+      function cacheOrders() {
+        try {
+          const orders = db.prepare('SELECT * FROM orders ORDER BY created_at DESC').all();
+          // Simpan ke cache internal (menyebabkan memory leak)
+          global.orderCache = orders;
+          global.lastCacheTime = Date.now();
+        } catch (err) {
+          console.error('Cache error:', err.message);
+        }
+      }
+
+      router.get('/', (req, res) => {
+        // BUG: setInterval baru dibuat setiap request, tidak pernah di-clear!
+        // Ini menyebabkan memory leak karena interval terus bertambah
+        setInterval(() => {
+          cacheOrders();
+        }, 100);
+
+        try {
+          const orders = db.prepare(
+            'SELECT o.*, p.name as product_name FROM orders o LEFT JOIN products p ON o.product_id = p.id ORDER BY o.created_at DESC'
+          ).all();
+          res.json({ data: orders, total: orders.length });
+        } catch (err) {
+          res.status(500).json({ error: err.message });
+        }
+      });
+
+      router.post('/', (req, res) => {
+        const { product_id, quantity, customer_email } = req.body;
+        if (!product_id || !quantity) {
+          return res.status(400).json({ error: 'product_id and quantity required' });
+        }
+
+        try {
+          const product = db.prepare('SELECT * FROM products WHERE id = ?').get(product_id);
+          if (!product) return res.status(404).json({ error: 'Product not found' });
+          if (product.stock < quantity) {
+            return res.status(400).json({ error: 'Insufficient stock' });
+          }
+
+          const total = product.price * quantity;
+          const result = db.prepare(
+            'INSERT INTO orders (product_id, quantity, total, customer_email) VALUES (?, ?, ?, ?)'
+          ).run(product_id, quantity, total, customer_email || null);
+
+          db.prepare('UPDATE products SET stock = stock - ? WHERE id = ?').run(quantity, product_id);
+
+          res.status(201).json({ id: result.lastInsertRowid, total });
+        } catch (err) {
+          res.status(500).json({ error: err.message });
+        }
+      });
+
+      module.exports = router;
+    /var/log/app/error.log: |
+      [2026-07-06 08:00:01] INFO: Server started on port 8080
+      [2026-07-06 08:05:00] INFO: New order placed - Order #1001
+      [2026-07-06 08:10:00] INFO: New order placed - Order #1002
+      [2026-07-06 08:15:00] WARN: Memory usage at 62% - monitoring
+      [2026-07-06 08:20:00] WARN: Memory usage at 68% - monitoring
+      [2026-07-06 08:25:00] WARN: Memory usage at 74% - monitoring
+      [2026-07-06 08:30:00] ERROR: Memory usage at 82% - threshold exceeded
+      [2026-07-06 08:31:00] ERROR: Connection pool timeout - retrying...
+      [2026-07-06 08:32:00] ERROR: Memory usage at 87% - possible memory leak detected
+      [2026-07-06 08:33:00] INFO: GC forced collection - memory freed: 12MB
+      [2026-07-06 08:34:00] ERROR: Memory usage at 91% - critical
+      [2026-07-06 08:35:00] ERROR: Request timeout - /api/orders - 30000ms
+      [2026-07-06 08:36:00] CRITICAL: Server restart recommended immediately
+
+checks:
+  - id: leak-fixed
+    label: "Memory leak diperbaiki (hapus setInterval tanpa clear dari routes/orders.js)"
+    type: file_not_contains
+    params:
+      file: "/opt/app/routes/orders.js"
+      notContains: "setInterval"
+    score: 30
+  - id: app-running
+    label: "E-commerce API service berjalan setelah restart"
+    type: service_active
+    params: { service: "ecommerce-api" }
+    score: 15
+  - id: app-responsive
+    label: "API merespon cepat (delay < 100ms)"
+    type: http_response_time
+    params:
+      url: "http://localhost:8080"
+      maxMs: 100
+    score: 20
+  - id: memory-normal
+    label: "Memory usage Node.js turun ke normal (< 5%)"
+    type: process_mem_usage
+    params:
+      name: "node"
+      maxMem: 5.0
+    score: 20
+  - id: sql-query
+    label: "Query database untuk verifikasi data"
+    type: command_history
+    params: { contains: "sqlite3" }
+    score: 15
+
+hints:
+  - "Cek kondisi aplikasi: curl http://localhost:8080/api/health — respon cepat atau lambat?"
+  - "Lihat penggunaan resource: top — perhatikan proses node makan memory berapa persen"
+  - "Baca log error: cat /var/log/app/error.log — ada pola memory naik terus"
+  - "Lihat source code routes/orders.js: cat /opt/app/routes/orders.js — cari yang mencurigakan"
+  - "Perhatikan fungsi setInterval di route handler — setiap request bikin interval baru tanpa pernah di-clear"
+  - "Query database untuk lihat data: sqlite3 /opt/app/ecommerce.db 'SELECT * FROM orders;'"
+  - "Setelah tahu penyebabnya, edit file routes/orders.js untuk menghapus setInterval atau tambah clearInterval"
+  - "Restart service: systemctl restart ecommerce-api"
+  - "Verifikasi: curl http://localhost:8080/api/products — harus respon cepat, dan top — memory node turun"
