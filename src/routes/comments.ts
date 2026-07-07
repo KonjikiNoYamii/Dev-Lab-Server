@@ -1,5 +1,6 @@
 import { Router, Request, Response } from "express"
 import { prisma } from "../db.js"
+import { sanitize } from "../sanitize.js"
 
 const router = Router()
 
@@ -28,7 +29,7 @@ router.post("/api/scenarios/:scenarioId/comments", async (req: Request, res: Res
   if (!content?.trim()) { res.status(400).json({ error: "Content is required" }); return }
 
   const comment = await prisma.comment.create({
-    data: { scenarioId, userId, content, parentId: parentId ?? undefined },
+    data: { scenarioId, userId, content: sanitize(content), parentId: parentId ?? undefined },
     include: { user: { select: { id: true, name: true } } },
   })
   res.json(comment)
@@ -65,7 +66,7 @@ router.post("/api/community/:scenarioId/comments", async (req: Request, res: Res
   }
 
   const comment = await prisma.communityComment.create({
-    data: { scenarioId, userId, content, parentId: parentId ?? undefined },
+    data: { scenarioId, userId, content: sanitize(content), parentId: parentId ?? undefined },
     include: { user: { select: { id: true, name: true } } },
   })
   res.json(comment)

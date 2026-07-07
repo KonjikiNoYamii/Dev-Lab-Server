@@ -1,5 +1,6 @@
 import { Router, Request, Response } from "express"
 import { prisma } from "../db.js"
+import { sanitize } from "../sanitize.js"
 
 const router = Router()
 const companyRouter = Router()
@@ -18,8 +19,8 @@ export async function createNotification(data: {
       userId: data.userId || null,
       companyId: data.companyId || null,
       type: data.type,
-      title: data.title,
-      body: data.body,
+      title: sanitize(data.title),
+      body: sanitize(data.body),
       link: data.link || "",
     },
   })

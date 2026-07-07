@@ -2,6 +2,7 @@ import { Router, Request, Response } from "express"
 import { prisma } from "../db.js"
 import { evaluateCommunityContent, generateContent } from "../engine/ai.js"
 import { defaultState, executeCommand } from "../engine/index.js"
+import { sanitize, sanitizeOptional } from "../sanitize.js"
 
 const publicRouter = Router()
 const protectedRouter = Router()
@@ -216,7 +217,8 @@ protectedRouter.post("/api/community", async (req: Request, res: Response) => {
   const userId = req.userId!
   const { title, desc, instructions, type, config, tags, language, difficulty, visibility } = req.body
 
-  if (!title?.trim()) {
+  const sanitizedTitle = sanitize(title)
+  if (!sanitizedTitle) {
     res.status(400).json({ error: "Title is required" })
     return
   }
@@ -224,9 +226,9 @@ protectedRouter.post("/api/community", async (req: Request, res: Response) => {
   const scenario = await prisma.communityScenario.create({
     data: {
       userId,
-      title: title.trim(),
-      desc: desc?.trim() || "",
-      instructions: instructions?.trim() || "",
+      title: sanitizedTitle,
+      desc: sanitizeOptional(desc) || "",
+      instructions: sanitizeOptional(instructions) || "",
       type: type || "lesson",
       config: config ? JSON.stringify(config) : "{}",
       tags: tags ? JSON.stringify(tags) : "[]",
@@ -258,9 +260,9 @@ protectedRouter.put("/api/community/:id", async (req: Request, res: Response) =>
   const scenario = await prisma.communityScenario.update({
     where: { id },
     data: {
-      ...(title !== undefined && { title: title.trim() }),
-      ...(desc !== undefined && { desc: desc.trim() }),
-      ...(instructions !== undefined && { instructions: instructions.trim() }),
+      ...(title !== undefined && { title: sanitize(title) }),
+      ...(desc !== undefined && { desc: sanitizeOptional(desc) || "" }),
+      ...(instructions !== undefined && { instructions: sanitizeOptional(instructions) || "" }),
       ...(type !== undefined && { type }),
       ...(config !== undefined && { config: JSON.stringify(config) }),
       ...(tags !== undefined && { tags: JSON.stringify(tags) }),
@@ -384,13 +386,14 @@ protectedRouter.post("/api/community/:id/evaluate", async (req: Request, res: Re
 protectedRouter.post("/api/community/generate-content", async (req: Request, res: Response) => {
   const { prompt, difficulty, language } = req.body
 
-  if (!prompt?.trim()) {
+  const sanitizedPrompt = sanitize(prompt)
+  if (!sanitizedPrompt) {
     res.status(400).json({ error: "Prompt is required" })
     return
   }
 
   try {
-    const result = await generateContent(prompt.trim(), difficulty, language)
+    const result = await generateContent(sanitizedPrompt, difficulty, language)
     res.json(result)
   } catch {
     res.status(500).json({ error: "Gagal generate konten. Coba lagi." })

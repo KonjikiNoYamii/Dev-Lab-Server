@@ -1,5 +1,6 @@
 import { Router, Request, Response } from "express"
 import { prisma } from "../db.js"
+import { sanitize } from "../sanitize.js"
 
 const router = Router()
 
@@ -9,7 +10,8 @@ router.post("/api/community/:id/flag", async (req: Request, res: Response) => {
   const id = req.params.id as string
   const { reason } = req.body
 
-  if (!reason?.trim()) {
+  const sanitizedReason = sanitize(reason)
+  if (!sanitizedReason) {
     res.status(400).json({ error: "Reason is required" })
     return
   }
@@ -30,7 +32,7 @@ router.post("/api/community/:id/flag", async (req: Request, res: Response) => {
   }
 
   await prisma.contentFlag.create({
-    data: { scenarioId: id, userId, reason: reason.trim() },
+    data: { scenarioId: id, userId, reason: sanitizedReason },
   })
 
   // Update flags count

@@ -1,6 +1,7 @@
 import { Router, Request, Response } from "express"
 import crypto from "crypto"
 import { prisma } from "../db.js"
+import { sanitize } from "../sanitize.js"
 
 const router = Router()
 
@@ -40,6 +41,19 @@ router.post("/api/credentials/issue", async (req: Request, res: Response) => {
     return
   }
 
+  // Count total and completed scenarios
+  const totalScenarios = await prisma.scenario.count({
+    where: { module: { trackId: track.id } },
+  })
+  const completedCount = await prisma.userProgress.count({
+    where: { userId, completed: true, scenario: { module: { trackId: track.id } } },
+  })
+
+  if (totalScenarios === 0 || completedCount < totalScenarios) {
+    res.status(400).json({ error: `Selesaikan semua skenario (${completedCount}/${totalScenarios}) untuk mendapat credential` })
+    return
+  }
+
   // Calculate mastery score from completed scenarios
   const modules = await prisma.module.findMany({
     where: { trackId: track.id },
@@ -56,11 +70,11 @@ router.post("/api/credentials/issue", async (req: Request, res: Response) => {
   })
 
   let totalScore = 0
-  let totalScenarios = 0
+  let totalScoredScenarios = 0
 
   for (const mod of modules) {
     for (const sc of mod.scenarios) {
-      totalScenarios++
+      totalScoredScenarios++
       if (sc.progress.length > 0 && sc.progress[0].score !== null) {
         totalScore += sc.progress[0].score
       } else if (sc.progress.length > 0) {
@@ -69,13 +83,13 @@ router.post("/api/credentials/issue", async (req: Request, res: Response) => {
     }
   }
 
-  const score = totalScenarios > 0 ? Math.round(totalScore / totalScenarios) : 100
+  const score = totalScoredScenarios > 0 ? Math.round(totalScore / totalScoredScenarios) : 0
   const level = getCredentialLevel(score)
 
   // Build signed data
   const credentialData = JSON.stringify({
     userId,
-    userName: req.body.userName || "",
+    userName: sanitize(req.body.userName || ""),
     trackSlug,
     trackName: track.name,
     score,

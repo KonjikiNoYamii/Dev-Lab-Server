@@ -1,6 +1,7 @@
 import { Router, Request, Response } from "express"
 import { prisma } from "../db.js"
 import { createNotification } from "./notifications.js"
+import { sanitize, sanitizeOptional } from "../sanitize.js"
 
 export const publicRouter = Router()
 export const protectedRouter = Router()
@@ -15,13 +16,14 @@ publicRouter.get("/api/jobs", async (req: Request, res: Response) => {
 
     const where: Record<string, unknown> = { active: true }
     if (q && typeof q === "string" && q.trim()) {
+      const sanitizedQ = sanitize(q.trim())
       where.OR = [
-        { title: { contains: q.trim() } },
-        { description: { contains: q.trim() } },
+        { title: { contains: sanitizedQ } },
+        { description: { contains: sanitizedQ } },
       ]
     }
     if (type && typeof type === "string" && type.trim()) where.type = type
-    if (location && typeof location === "string" && location.trim()) where.location = { contains: location }
+    if (location && typeof location === "string" && location.trim()) where.location = { contains: sanitize(location.trim()) }
 
     const [total, jobs] = await Promise.all([
       prisma.jobPosting.count({ where }),
@@ -108,7 +110,7 @@ protectedRouter.post("/api/jobs/:id/apply", async (req: Request, res: Response) 
     }
 
     const application = await prisma.jobApplication.create({
-      data: { jobPostingId: jobId, userId, message: message || "" },
+      data: { jobPostingId: jobId, userId, message: sanitizeOptional(message) || "" },
       include: {
         jobPosting: {
           include: { company: { select: { name: true, logo: true } } },
@@ -259,9 +261,9 @@ companyRouter.post("/api/company/jobs", async (req: Request, res: Response) => {
     const job = await prisma.jobPosting.create({
       data: {
         companyId,
-        title,
-        description,
-        location: location || "Remote",
+        title: sanitize(title),
+        description: sanitize(description),
+        location: sanitizeOptional(location) || "Remote",
         type: type || "full-time",
         salaryMin: salaryMin ? parseInt(salaryMin) : null,
         salaryMax: salaryMax ? parseInt(salaryMax) : null,
@@ -311,9 +313,9 @@ companyRouter.patch("/api/company/jobs/:id", async (req: Request, res: Response)
     }
     const { title, description, location, type, salaryMin, salaryMax, currency, requirements, trackSlugs, active } = req.body
     const data: Record<string, unknown> = {}
-    if (title !== undefined) data.title = title
-    if (description !== undefined) data.description = description
-    if (location !== undefined) data.location = location
+    if (title !== undefined) data.title = sanitize(title)
+    if (description !== undefined) data.description = sanitize(description)
+    if (location !== undefined) data.location = sanitize(location)
     if (type !== undefined) data.type = type
     if (salaryMin !== undefined) data.salaryMin = salaryMin ? parseInt(salaryMin) : null
     if (salaryMax !== undefined) data.salaryMax = salaryMax ? parseInt(salaryMax) : null

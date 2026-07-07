@@ -1,6 +1,7 @@
 import { Router, Request, Response } from "express"
 import { prisma } from "../db.js"
 import crypto from "crypto"
+import { sanitize } from "../sanitize.js"
 
 const router = Router()
 
@@ -21,7 +22,8 @@ router.post("/api/exams", async (req: Request, res: Response) => {
   const creatorId = req.userId!
   const { title, scenarioIds } = req.body
 
-  if (!title?.trim()) {
+  const sanitizedTitle = sanitize(title)
+  if (!sanitizedTitle) {
     res.status(400).json({ error: "Judul ujian wajib diisi" })
     return
   }
@@ -36,7 +38,7 @@ router.post("/api/exams", async (req: Request, res: Response) => {
 
   const campaign = await prisma.examCampaign.create({
     data: {
-      title: title.trim(),
+      title: sanitizedTitle,
       token,
       creatorId,
       scenarioIds: JSON.stringify(scenarioIds),
@@ -249,10 +251,11 @@ router.patch("/api/exams/session/:candidateId/tab-lost", async (req: Request, re
 router.post("/api/exams/session/:candidateId/submit", async (req: Request, res: Response) => {
   const candidateId = req.params.candidateId as string
   const userId = req.userId!
-  const { answers, logs, score, maxScore } = req.body
+  const { answers, logs } = req.body
 
   const session = await prisma.examCampaignCandidate.findUnique({
     where: { id: candidateId },
+    include: { campaign: { select: { scenarioIds: true } } },
   })
 
   if (!session) {
@@ -265,12 +268,23 @@ router.post("/api/exams/session/:candidateId/submit", async (req: Request, res: 
     return
   }
 
+  // Calculate actual score from community assignment records (server-side)
+  let scenarioIds: string[] = []
+  try { scenarioIds = JSON.parse(session.campaign.scenarioIds) } catch {}
+  const assignments = await prisma.communityAssignment.findMany({
+    where: { scenarioId: { in: scenarioIds }, userId, score: { not: null } },
+    select: { score: true, maxScore: true },
+  })
+  const totalScore = assignments.reduce((sum, a) => sum + (a.score || 0), 0)
+  const realScore = assignments.length > 0 ? Math.round(totalScore / assignments.length) : 0
+  const realMax = assignments.length > 0 ? 100 : 0
+
   const updated = await prisma.examCampaignCandidate.update({
     where: { id: candidateId },
     data: {
       status: "completed",
-      score: Number(score || 0),
-      maxScore: Number(maxScore || 100),
+      score: realScore,
+      maxScore: realMax,
       answers: JSON.stringify(answers || []),
       logs: JSON.stringify(logs || []),
       completedAt: new Date(),

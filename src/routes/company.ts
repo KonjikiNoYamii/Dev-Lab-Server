@@ -5,7 +5,9 @@ import jwt from "jsonwebtoken"
 import { prisma } from "../db.js"
 import { sendEmail, buildEmailHtml } from "../email.js"
 import { emitCampaignUpdate } from "../socket.js"
+import { sanitize, sanitizeOptional } from "../sanitize.js"
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const FRONTEND_URL = process.env.FRONTEND_URL || "http://localhost:5173"
 
 const COMPANY_JWT_SECRET = process.env.JWT_SECRET
@@ -47,11 +49,26 @@ publicRouter.post("/api/company/register", async (req: Request, res: Response) =
       res.status(400).json({ error: "Name, email, and password required" })
       return
     }
+    if (!EMAIL_RE.test(email)) {
+      res.status(400).json({ error: "Format email tidak valid" })
+      return
+    }
     if (!terms) {
       res.status(400).json({ error: "You must agree to the terms" })
       return
     }
-    const existing = await prisma.company.findUnique({ where: { email } })
+    const sanitizedName = sanitize(name)
+    const sanitizedEmail = sanitize(email)
+    const sanitizedDesc = sanitizeOptional(description)
+    const sanitizedWebsite = sanitizeOptional(website)
+    const sanitizedPhone = sanitizeOptional(phone)
+    const sanitizedIndustry = sanitizeOptional(industry)
+    const sanitizedCompanySize = sanitizeOptional(companySize)
+    if (!sanitizedName || !sanitizedEmail) {
+      res.status(400).json({ error: "Nama atau email tidak valid" })
+      return
+    }
+    const existing = await prisma.company.findUnique({ where: { email: sanitizedEmail } })
     if (existing) {
       res.status(400).json({ error: "Email already registered" })
       return
@@ -59,9 +76,9 @@ publicRouter.post("/api/company/register", async (req: Request, res: Response) =
     const hashed = await bcrypt.hash(password, 12)
     const company = await prisma.company.create({
       data: {
-        name, email, password: hashed,
-        description: description || "", website: website || "",
-        phone: phone || "", industry: industry || "", companySize: companySize || "",
+        name: sanitizedName, email: sanitizedEmail, password: hashed,
+        description: sanitizedDesc || "", website: sanitizedWebsite || "",
+        phone: sanitizedPhone || "", industry: sanitizedIndustry || "", companySize: sanitizedCompanySize || "",
       },
     })
 
@@ -85,6 +102,14 @@ publicRouter.post("/api/company/register", async (req: Request, res: Response) =
 
 publicRouter.post("/api/company/login", async (req: Request, res: Response) => {
   const { email, password } = req.body
+  if (!email || !password) {
+    res.status(400).json({ error: "Email dan password wajib diisi" })
+    return
+  }
+  if (!EMAIL_RE.test(email)) {
+    res.status(400).json({ error: "Format email tidak valid" })
+    return
+  }
   const company = await prisma.company.findUnique({ where: { email } })
   if (!company) {
     res.status(401).json({ error: "Invalid credentials" })
@@ -137,6 +162,16 @@ publicRouter.post("/api/company/exam/:token/start", async (req: Request, res: Re
     res.status(400).json({ error: "Name and email required" })
     return
   }
+  if (!EMAIL_RE.test(email)) {
+    res.status(400).json({ error: "Format email tidak valid" })
+    return
+  }
+  const sanitizedName = sanitize(name)
+  const sanitizedEmail = sanitize(email)
+  if (!sanitizedName || !sanitizedEmail) {
+    res.status(400).json({ error: "Nama atau email tidak valid" })
+    return
+  }
   const campaign = await prisma.companyExamCampaign.findUnique({
     where: { token, active: true },
   })
@@ -152,11 +187,11 @@ publicRouter.post("/api/company/exam/:token/start", async (req: Request, res: Re
     }
   }
   let candidate = await prisma.companyExamCandidate.findFirst({
-    where: { campaignId: campaign.id, email },
+    where: { campaignId: campaign.id, email: sanitizedEmail },
   })
   if (!candidate) {
     candidate = await prisma.companyExamCandidate.create({
-      data: { campaignId: campaign.id, name, email, status: "in_progress" },
+      data: { campaignId: campaign.id, name: sanitizedName, email: sanitizedEmail, status: "in_progress" },
     })
   } else if (candidate.status === "completed") {
     res.status(400).json({ error: "You have already completed this exam" })
@@ -170,8 +205,8 @@ publicRouter.post("/api/company/exam/:token/start", async (req: Request, res: Re
   emitCampaignUpdate(campaign.id, "candidate:status", {
     id: candidate.id,
     status: "in_progress",
-    name: candidate.name,
-    email: candidate.email,
+    name: sanitizedName,
+    email: sanitizedEmail,
   })
   res.json({
     candidateId: candidate.id,
@@ -182,19 +217,29 @@ publicRouter.post("/api/company/exam/:token/start", async (req: Request, res: Re
 
 publicRouter.post("/api/company/exam/session/:candidateId/submit", async (req: Request, res: Response) => {
   const candidateId = req.params.candidateId as string
-  const { answers, score, maxScore, focusLossCount } = req.body
+  const { answers, focusLossCount } = req.body
   const candidate = await prisma.companyExamCandidate.findUnique({ where: { id: candidateId } })
   if (!candidate) {
     res.status(404).json({ error: "Session not found" })
     return
   }
+
+  // Calculate score server-side from individual scenario results
+  let realScore = 0
+  let realMax = 0
+  if (Array.isArray(answers) && answers.length > 0) {
+    const total = answers.reduce((sum: number, a: any) => sum + (typeof a.score === 'number' ? a.score : 0), 0)
+    realScore = Math.round(total / answers.length)
+    realMax = 100
+  }
+
   const updated = await prisma.companyExamCandidate.update({
     where: { id: candidateId },
     data: {
       status: "completed",
       answers: JSON.stringify(answers || []),
-      score: score || 0,
-      maxScore: maxScore || 0,
+      score: realScore,
+      maxScore: realMax,
       focusLossCount: focusLossCount || 0,
       completedAt: new Date(),
     },
@@ -205,14 +250,14 @@ publicRouter.post("/api/company/exam/session/:candidateId/submit", async (req: R
     include: { company: { select: { email: true, name: true } } },
   })
   if (campaign?.company.email) {
-    const pct = maxScore > 0 ? Math.round((score / maxScore) * 100) : 0
+    const pct = realMax > 0 ? Math.round((realScore / realMax) * 100) : 0
     sendEmail(
       campaign.company.email,
       `[Rekrutmen] ${candidate.name} menyelesaikan ujian ${campaign.title}`,
       buildEmailHtml(
         `Hasil Ujian Kandidat`,
         `Kandidat <strong>${candidate.name}</strong> (${candidate.email}) telah menyelesaikan ujian <strong>${campaign.title}</strong>.<br><br>` +
-        `Skor: <strong>${pct}%</strong> (${score}/${maxScore})<br>` +
+        `Skor: <strong>${pct}%</strong> (${realScore}/${realMax})<br>` +
         `Kehilangan fokus: ${focusLossCount || 0}x<br><br>` +
         `Lihat detail kandidat di dashboard perusahaan.`,
         `Lihat Dashboard`,
@@ -223,8 +268,8 @@ publicRouter.post("/api/company/exam/session/:candidateId/submit", async (req: R
   emitCampaignUpdate(candidate.campaignId, "candidate:completed", {
     id: candidateId,
     status: "completed",
-    score: score || 0,
-    maxScore: maxScore || 0,
+    score: realScore,
+    maxScore: realMax,
     focusLossCount: focusLossCount || 0,
     name: candidate.name,
     email: candidate.email,
@@ -290,12 +335,12 @@ router.patch("/api/company/profile", async (req: Request, res: Response) => {
   const updated = await prisma.company.update({
     where: { id: (req as any).companyId },
     data: {
-      ...(name !== undefined && { name }),
-      ...(description !== undefined && { description }),
-      ...(website !== undefined && { website }),
-      ...(phone !== undefined && { phone }),
-      ...(industry !== undefined && { industry }),
-      ...(companySize !== undefined && { companySize }),
+      ...(name !== undefined && { name: sanitize(name) }),
+      ...(description !== undefined && { description: sanitizeOptional(description) ?? "" }),
+      ...(website !== undefined && { website: sanitizeOptional(website) ?? "" }),
+      ...(phone !== undefined && { phone: sanitizeOptional(phone) ?? "" }),
+      ...(industry !== undefined && { industry: sanitizeOptional(industry) ?? "" }),
+      ...(companySize !== undefined && { companySize: sanitizeOptional(companySize) ?? "" }),
     },
   })
   res.json({ id: updated.id, name: updated.name, description: updated.description, website: updated.website })
@@ -303,8 +348,19 @@ router.patch("/api/company/profile", async (req: Request, res: Response) => {
 
 router.patch("/api/company/logo", async (req: Request, res: Response) => {
   const { logo } = req.body
-  if (!logo) {
+  if (!logo || typeof logo !== "string") {
     res.status(400).json({ error: "Logo data URL required" })
+    return
+  }
+  const MAX_LOGO_BYTES = 1024 * 1024 // 1MB
+  const raw = logo.replace(/^data:image\/\w+;base64,/, "")
+  const size = Math.ceil((raw.length * 3) / 4)
+  if (size > MAX_LOGO_BYTES) {
+    res.status(400).json({ error: `Logo terlalu besar (maks ${Math.round(MAX_LOGO_BYTES / 1024)}KB)` })
+    return
+  }
+  if (!/^data:image\/(png|jpeg|jpg|gif|webp|svg\+xml);base64,/.test(logo) && !/^[A-Za-z0-9+/=]+$/.test(raw)) {
+    res.status(400).json({ error: "Format logo tidak valid" })
     return
   }
   await prisma.company.update({
@@ -324,8 +380,8 @@ router.post("/api/company/campaigns", async (req: Request, res: Response) => {
   const campaign = await prisma.companyExamCampaign.create({
     data: {
       companyId,
-      title,
-      description: description || "",
+      title: sanitize(title),
+      description: sanitizeOptional(description) ?? "",
       token: generateToken(),
       scenarioIds: JSON.stringify(scenarioIds),
       maxCandidates: maxCandidates || 0,
@@ -378,8 +434,8 @@ router.patch("/api/company/campaigns/:id", async (req: Request, res: Response) =
     where: { id },
     data: {
       ...(active !== undefined && { active }),
-      ...(title !== undefined && { title }),
-      ...(description !== undefined && { description }),
+      ...(title !== undefined && { title: sanitize(title) }),
+      ...(description !== undefined && { description: sanitizeOptional(description) ?? "" }),
       ...(startsAt !== undefined && { startsAt: startsAt ? new Date(startsAt) : null }),
       ...(endsAt !== undefined && { endsAt: endsAt ? new Date(endsAt) : null }),
       ...(maxCandidates !== undefined && { maxCandidates }),
@@ -417,12 +473,14 @@ router.post("/api/company/campaigns/:id/invite", async (req: Request, res: Respo
   const candidates = []
   for (const email of emails) {
     if (!email?.trim()) continue
+    const sanitizedEmail = sanitize(email.trim())
+    if (!sanitizedEmail || !EMAIL_RE.test(sanitizedEmail)) continue
     const existing = await prisma.companyExamCandidate.findFirst({
-      where: { campaignId: id, email: email.trim() },
+      where: { campaignId: id, email: sanitizedEmail },
     })
     if (existing) continue
     const candidate = await prisma.companyExamCandidate.create({
-      data: { campaignId: id, name: email.trim().split("@")[0], email: email.trim() },
+      data: { campaignId: id, name: sanitizedEmail.split("@")[0], email: sanitizedEmail },
     })
     candidates.push(candidate)
     emitCampaignUpdate(id, "candidate:new", {
@@ -431,7 +489,7 @@ router.post("/api/company/campaigns/:id/invite", async (req: Request, res: Respo
     })
     // Email invite
     sendEmail(
-      email.trim(),
+      sanitizedEmail,
       `Anda diundang mengikuti ujian rekrutmen ${company?.name || "Perusahaan"}`,
       buildEmailHtml(
         `Undangan Ujian Rekrutmen`,
@@ -496,8 +554,18 @@ router.post("/api/company/members/invite", async (req: Request, res: Response) =
     res.status(400).json({ error: "Email wajib diisi" })
     return
   }
+  if (!EMAIL_RE.test(email)) {
+    res.status(400).json({ error: "Format email tidak valid" })
+    return
+  }
 
-  const user = await prisma.user.findUnique({ where: { email } })
+  const sanitizedEmail = sanitize(email)
+  if (!sanitizedEmail) {
+    res.status(400).json({ error: "Email tidak valid" })
+    return
+  }
+
+  const user = await prisma.user.findUnique({ where: { email: sanitizedEmail } })
   if (!user) {
     res.status(404).json({ error: "User dengan email tersebut tidak ditemukan" })
     return
@@ -516,7 +584,7 @@ router.post("/api/company/members/invite", async (req: Request, res: Response) =
       companyId,
       userId: user.id,
       invitedBy: companyId,
-      position: position || "Staff",
+      position: sanitizeOptional(position) || "Staff",
       powerLevel: powerLevel ?? 1,
       status: "accepted",
     },
@@ -551,7 +619,7 @@ router.put("/api/company/members/:memberId", async (req: Request, res: Response)
   const updated = await prisma.companyMember.update({
     where: { id: memberId },
     data: {
-      ...(position !== undefined && { position }),
+      ...(position !== undefined && { position: sanitize(position) }),
       ...(powerLevel !== undefined && { powerLevel }),
     },
     include: {
